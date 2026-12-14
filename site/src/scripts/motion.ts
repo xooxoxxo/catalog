@@ -171,11 +171,16 @@ if (reduce) {
       if (countEl) countEl.textContent = String(shown);
     };
     if (isMobile) {
-      const p = { v: 0 };
-      gsap.to(p, {
-        v: 1, duration: 2.6, ease: "none",
-        scrollTrigger: { trigger: cat, start: "top 65%", toggleActions: "play none none none" },
-        onUpdate: () => apply(p.v),
+      // Jumping straight to #faq skips this section. Collapsing rows above
+      // the viewport would move the links underneath the fixed navigation.
+      ScrollTrigger.create({
+        trigger: cat, start: "top 65%", end: "bottom top",
+        onToggle(self) {
+          if (!self.isActive) return;
+          self.kill();
+          const p = { v: 0 };
+          gsap.to(p, { v: 1, duration: 2.6, ease: "none", onUpdate: () => apply(p.v) });
+        },
       });
     } else {
       ScrollTrigger.create({

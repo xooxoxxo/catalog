@@ -2,18 +2,18 @@
 const steps = [
   {
     n: "1",
-    title: "Scan",
-    body: "One pass reads every package manager on your Mac into a single list. Homebrew, Cargo, npm, pipx, uv, Go, Bun and the App Store, deduplicated and searchable.",
+    title: "Scan your Mac",
+    body: "Catalog reads installed package lists from Homebrew, Cargo, npm, pipx, uv, Go and Bun. It also checks for Mac App Store apps.",
   },
   {
     n: "2",
-    title: "Understand",
-    body: "Point it at your own LLM and review suggested descriptions and tags for each tool. A binary you don't recognise stops being a mystery.",
+    title: "Add notes and tags",
+    body: "Record why you installed a tool or which project uses it. You can also ask a model to suggest a description.",
   },
   {
     n: "3",
-    title: "Maintain",
-    body: "Then it audits: known CVEs, available updates, disk hogs, broken symlinks and PATH conflicts. Keep what earns its place; uninstall the rest with confidence.",
+    title: "Check for updates",
+    body: "Review available versions and copy the update commands you want to run in Terminal.",
   },
 ];
 ---
@@ -22,11 +22,10 @@ const steps = [
     <div class="container">
       <div class="how-top">
         <div class="how-intro">
-          <h2>From "what is<br />this binary?"<br />to a catalog you can trust.</h2>
-          <p class="lede">catalog takes stock of every developer tool you've installed, explains what each
-            one is, and tells you what's risky, stale, or just taking up space. Here's the loop.</p>
+          <h2>How Catalog works</h2>
+          <p class="lede">Catalog saves the results of each scan on your Mac. You can search them offline without an account.</p>
         </div>
-        <div class="how-graphic" role="img" aria-label="A mysterious binary resolved into a known, tagged tool"></div>
+        <div class="how-graphic" role="img" aria-label="A command with a description and tags"></div>
       </div>
       <ol class="how-steps">
         {steps.map((s) => (

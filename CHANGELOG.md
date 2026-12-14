@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The website now separates the FAQ links and keeps spaces around both company links in the footer.
 - A failed check no longer appears as an empty successful result. Incomplete scans keep prior entries.
 - Interrupted writes and stale edits no longer silently replace saved annotations.
 - Merged App Store items keep their update and export actions. Ambiguous matches remain separate.

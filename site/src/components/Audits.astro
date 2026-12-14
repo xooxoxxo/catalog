@@ -1,33 +1,32 @@
 ---
 const audits = [
   {
-    key: "cve", tone: "danger", span: "lg", title: "Security / CVE scan",
-    body: "Surfaces known vulnerabilities in what you've installed, with a dedicated Homebrew CVE pass. The Homebrew check requires an NVD key.",
+    key: "cve", tone: "danger", span: "lg", title: "Known vulnerabilities",
+    body: "Catalog checks supported package versions against OSV advisories. The separate Homebrew check requires an NVD API key and can return false matches.",
   },
   {
     key: "updates", tone: "update", span: "lg", title: "Updates",
-    body: "See which tools have available updates. Review and copy the commands for the managers that completed their checks.",
+    body: "Compare installed and available versions. Catalog shows commands you can copy and run yourself.",
   },
   {
     key: "disk", tone: "accent", span: "sm", title: "Disk usage",
-    body: "Measure what each tool actually costs on disk, and find the hogs.",
+    body: "See which tools use the most space and where size estimates are incomplete.",
   },
   {
     key: "doctor", tone: "orphan", span: "sm", title: "Doctor",
-    body: "Flags broken symlinks and PATH shadowing, two tools answering to the same name.",
+    body: "Find broken links and commands that share a name on your PATH.",
   },
   {
     key: "deps", tone: "accent", span: "sm", title: "Dependency check",
-    body: "Verifies the external tools catalog itself relies on are present.",
+    body: "See which commands Catalog needs for each check and which ones are missing.",
   },
 ];
 ---
 <section class="section audits">
   <div class="container">
     <div class="audits-intro r-up">
-      <h2>Audits, built in.</h2>
-      <p class="lede">Beyond listing what you have, catalog checks it: what's vulnerable, what's out of
-        date, and what's quietly wasting space.</p>
+      <h2>What Catalog checks</h2>
+      <p class="lede">Update and security reports show which packages Catalog checked and which it skipped.</p>
     </div>
     <div class="audits-bento">
       {audits.map((a) => (

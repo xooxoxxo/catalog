@@ -13,9 +13,8 @@ const presets = [
 <section class="section themelab" data-themelab>
   <div class="container tl-grid">
     <div class="tl-copy r-up">
-      <h2>Theme it your way.</h2>
-      <p class="lede">Edit any color, swap the font and corner radius, or generate a palette from a word
-        with AI. Try it on the preview, then keep up to twenty of your own and share them as a file.</p>
+      <h2>Theme preview</h2>
+      <p class="lede">Try a color scheme below or adjust the accent color and corners. In Catalog, you can also change the font and save up to 20 custom themes.</p>
       <div class="tl-controls">
         <div class="tl-swatches" role="group" aria-label="Apply a palette">
           {presets.map((p, i) => (
@@ -26,7 +25,7 @@ const presets = [
         <div class="tl-fields">
           <label class="tl-field"><span>Accent</span><input type="color" data-accent value="#c4f042" /></label>
           <label class="tl-field tl-field-range"><span>Corners</span><input type="range" data-radius min="0" max="22" value="14" /></label>
-          <button type="button" class="btn btn-ghost tl-shuffle" data-shuffle>Surprise me</button>
+          <button type="button" class="btn btn-ghost tl-shuffle" data-shuffle>Random color</button>
         </div>
       </div>
     </div>

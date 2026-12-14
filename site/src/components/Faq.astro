@@ -5,10 +5,11 @@ import { faqs } from "../lib/faq";
 <section class="section faq" id="faq">
   <div class="container faq-grid">
     <div class="faq-head r-up">
-      <h2>Questioned &amp;<br />answered.</h2>
-      <p class="lede">The questions Claude figured you'd have, answered up front. Anything it missed,
-        <a href={`${REPO_URL}/issues`} target="_blank" rel="noopener">reach out</a> or
-        <a href={REPO_URL} target="_blank" rel="noopener">read the source</a>.</p>
+      <h2>Frequently asked questions</h2>
+      <ul class="faq-links">
+        <li><a href={`${REPO_URL}/issues`} target="_blank" rel="noopener">View issues on GitHub</a></li>
+        <li><a href={REPO_URL} target="_blank" rel="noopener">Browse the source code</a></li>
+      </ul>
     </div>
     <div class="faq-list">
       {faqs.map((f) => (
@@ -24,12 +25,13 @@ import { faqs } from "../lib/faq";
   </div>
 </section>
 <style>
+  .faq { scroll-margin-top: 16px; }
   .faq-grid { display: grid; grid-template-columns: 1fr; gap: clamp(32px, 5vw, 56px); align-items: start; }
   @media (min-width: 900px) { .faq-grid { grid-template-columns: 0.8fr 1.2fr; } .faq-head { position: sticky; top: 96px; } }
-  .faq-head .lede { margin-top: 18px; }
-  .faq-head .lede a { color: var(--text); text-decoration: underline; text-underline-offset: 3px;
+  .faq-links { margin: 20px 0 0; padding: 0; list-style: none; }
+  .faq-links a { display: inline-block; padding-block: 8px; text-underline-offset: 4px;
     text-decoration-color: var(--accent); transition: color .2s; }
-  .faq-head .lede a:hover { color: var(--accent); }
+  .faq-links a:hover { color: var(--accent); }
   .faq-list { display: flex; flex-direction: column; }
   .faq-item { border-top: 1px solid var(--line2); }
   .faq-item:last-child { border-bottom: 1px solid var(--line2); }

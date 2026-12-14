@@ -16,6 +16,7 @@ import { fetchStarCount } from "../lib/stars";
 import { STAR_FLOOR, SITE_URL, REPO_URL, INSTALL, XO_URL } from "../config";
 
 const stars = (await fetchStarCount({ token: process.env.GITHUB_TOKEN })) ?? STAR_FLOOR;
+const description = "Catalog is a free macOS app for finding installed tools, checking for updates and looking up known vulnerabilities.";
 
 const softwareLd = {
   "@context": "https://schema.org",
@@ -23,8 +24,7 @@ const softwareLd = {
   name: "Catalog",
   applicationCategory: "DeveloperApplication",
   operatingSystem: "macOS",
-  description:
-    "Catalog indexes every tool on your Mac across every package manager, with AI descriptions, CVE scanning, updates, disk and dependency audits, and a keyboard-first UI.",
+  description,
   url: SITE_URL,
   ...INSTALL.metadata,
   license: "https://opensource.org/licenses/MIT",
@@ -43,8 +43,7 @@ const faqLd = {
   })),
 };
 ---
-<Base title="Catalog: Every tool you forgot you installed."
-      description="Catalog indexes every tool on your Mac across every package manager, with AI descriptions, CVE scanning, updates, disk and dependency audits, and a keyboard-first UI you can make your own. Free and open source.">
+<Base title="Catalog for macOS | Installed apps and packages" description={description}>
   <Fragment slot="head">
     <script type="application/ld+json" set:html={JSON.stringify(softwareLd)} />
     <script type="application/ld+json" set:html={JSON.stringify(faqLd)} />
@@ -61,16 +60,13 @@ const faqLd = {
   <ThemeLab />
 
   <FeatureSplit
-    title="Your stars within reach."
-    body="Connect your GitHub account to browse the repos you've starred, read their READMEs inline, and star or unstar without leaving the app."
+    title="GitHub stars"
+    body="Connect GitHub to browse your starred repositories and read their READMEs in Catalog."
     highlights={[
-      { label: "Device-flow login.", desc: "OAuth device code; the token lives in the macOS Keychain, never the web layer." },
-      { label: "Stars & READMEs.", desc: "Browse starred repos and read their docs inline." },
+      { label: "Sign in.", desc: "Enter the code from Catalog on GitHub. Catalog stores the access token in macOS Keychain." },
+      { label: "Permissions.", desc: "Browsing uses read access. Adding or removing stars requires write access to public repositories." },
     ]}
   >
-    <Fragment slot="title">
-      Your <svg class="gh-star" viewBox="0 0 24 24" role="img" aria-label="stars"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" /></svg> within reach.
-    </Fragment>
     <GithubVisual />
   </FeatureSplit>
 

@@ -26,9 +26,6 @@ img, svg { display: block; }
 .feat-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--accent); margin-top: 8px; flex: 0 0 auto; }
 .feat-list li > span:last-child { color: var(--text-2); }
 .feat-list b { color: var(--text); font-weight: 600; }
-/* GitHub star glyph standing in for the word "stars" in the heading. */
-.gh-star { display: inline-block; width: 0.8em; height: 0.8em; vertical-align: -0.04em; margin: 0 0.04em;
-  fill: var(--accent); filter: drop-shadow(0 0 7px color-mix(in srgb, var(--accent) 55%, transparent)); }
 
 /* Typography scale (weight + size contrast; never all-caps body) */
 h1, h2, h3 { margin: 0; letter-spacing: -0.025em; text-wrap: balance; font-weight: 700; }

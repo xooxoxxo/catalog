@@ -100,8 +100,7 @@ if (reduce) {
       (r) => !r.classList.contains("pkg--keep") && !r.classList.contains("pkg--cve") && !r.classList.contains("pkg--forgotten"),
     );
     const counter = { v: 0 };
-    // Mobile counts higher so the pile visibly keeps filling up.
-    const countTarget = isMobile ? 600 : 347;
+    const countTarget = rows.length;
 
     gsap.set(w1, { opacity: 0 });
     gsap.set(w2, { opacity: 0 });
@@ -127,7 +126,7 @@ if (reduce) {
     tl.to(".story-risk", { opacity: 1, duration: 0.12 }, 0.5);                                  // risk count appears
     tl.to(forgotten, { opacity: 0, duration: 0.16, stagger: { amount: 0.08 } }, 0.5);           // some are forgotten
     tl.to(massDim, { opacity: 0.14, duration: 0.2 }, 0.72);                                     // the mass dims away
-    tl.to(w2, { opacity: 1, duration: 0.3, stagger: { amount: 0.3 } }, 0.7);                    // "...a handful." builds letter by letter
+    tl.to(w2, { opacity: 1, duration: 0.3, stagger: { amount: 0.3 } }, 0.7);
 
     if (isMobile) {
       tl.call(() => story.classList.add("story--alerts"), undefined, 0.5);

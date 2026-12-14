@@ -1,10 +1,7 @@
 ---
-// The centerpiece: a pinned scroll-story. The headline builds word by word while
-// a side list floods with package names, then some pop as CVEs, some fade
-// (forgotten), some flag updates, ending on "a handful". motion.ts drives it;
-// without JS / reduced-motion it renders as a static statement + dense list.
-const line1 = "You've installed hundreds of tools.".split(" ");
-const line2 = "You remember maybe a handful.".split(" ");
+// motion.ts reveals the sample rows, then highlights updates and advisories.
+const line1 = "Sample scan".split(" ");
+const line2 = "Updates and security alerts".split(" ");
 
 // flag: "cve" | "update" | "forgotten" | "keep" | undefined
 const pkgs = [
@@ -70,7 +67,7 @@ const pkgs = [
 ];
 const riskCount = pkgs.filter((p) => p.f === "cve").length;
 ---
-<section class="story" data-story aria-label="You've installed hundreds of tools">
+<section class="story" data-story aria-label="Sample scan results">
   <div class="story-stage">
     <div class="container story-grid">
       <div class="story-copy">
@@ -87,8 +84,8 @@ const riskCount = pkgs.filter((p) => p.f === "cve").length;
           </span>
         </h2>
         <p class="story-count">
-          <b class="story-num" data-count="347">347</b> tools, and counting.
-          <span class="story-risk"><b>{riskCount}</b> with security issues</span>
+          <b class="story-num">{pkgs.length}</b> tools
+          <span class="story-risk"><b>{riskCount}</b> with security alerts</span>
         </p>
       </div>
       <div class="story-list-wrap" aria-hidden="true">

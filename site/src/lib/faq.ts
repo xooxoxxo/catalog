@@ -1,34 +1,34 @@
 export const faqs = [
   {
-    q: "Is catalog free?",
-    a: "Yes, completely. It's free and open source under the MIT license, so you can read every line, fork it, or build it yourself.",
+    q: "Is Catalog free?",
+    a: "Yes. Catalog is open source under the MIT license.",
   },
   {
-    q: "What do I need to run it?",
-    a: "Build Catalog on an Apple Silicon or Intel Mac with stable Rust, Node.js 24, and the Xcode Command Line Tools.",
+    q: "Which Macs does Catalog support?",
+    a: "Catalog runs on Apple Silicon and Intel Macs. To build it from source, install stable Rust, Node.js 24 and the Xcode Command Line Tools.",
   },
   {
-    q: "Which package managers does it scan?",
-    a: "Homebrew, Cargo, npm, pipx, uv, Go, Bun, and the Mac App Store (mas). Each tool is deduplicated into one searchable list.",
+    q: "Where does Catalog look for tools?",
+    a: "Catalog checks Homebrew, Cargo, npm, pipx, uv, Go and Bun. It also checks for apps from the Mac App Store.",
   },
   {
-    q: "Does it send my data anywhere?",
-    a: "Inventory and notes stay on your Mac. Security checks send package names and versions to OSV or NVD. Update checks may contact package registries. GitHub features contact GitHub. Describe passes names, sources and versions to the provider you choose.",
+    q: "What data leaves my Mac?",
+    a: "Catalog stores your inventory and notes locally. Update checks may contact package registries. Security checks send package names and versions to OSV or NVD. GitHub features contact GitHub. Describe sends tool names, sources and versions to your chosen model.",
   },
   {
-    q: "Do I need an API key for the AI descriptions?",
-    a: "No keys are baked in. You bring your own provider: the claude or codex CLIs, a local ollama model, or any custom command. With ollama it runs fully offline, and prompts are built only from metadata, never by running your binaries.",
+    q: "Can I use Catalog without AI?",
+    a: "Yes. You can write notes, add tags and run checks without a model. For suggested descriptions, configure Claude Code, Codex, Ollama or a custom command.",
   },
   {
     q: "How does the security scan work?",
-    a: "OSV checks supported versioned npm, Bun, Cargo, pipx and uv packages. The separate Homebrew check requires an NVD API key. Its matches are estimates.",
+    a: "Catalog checks supported npm, Bun, Cargo, pipx and uv packages against OSV when it knows the installed version. The Homebrew check requires an NVD API key. Review possible matches against the advisory before acting.",
   },
   {
-    q: "Does the GitHub login need my password?",
-    a: "No. It uses GitHub's device-flow OAuth; the token is stored in the macOS Keychain and is never exposed to the web layer.",
+    q: "Does Catalog need my GitHub password?",
+    a: "No. You sign in on GitHub and enter the code shown in Catalog. Catalog saves the access token in macOS Keychain.",
   },
   {
-    q: "Can I make it look the way I want?",
-    a: "Yes. Pick light and dark defaults, edit a full custom theme (colors, font, corner radius), generate a palette from a 'vibe' with AI, and import or export themes as files.",
+    q: "Can I share a theme?",
+    a: "Yes. Export it as a .ctlgtheme file. Double-click the file on another Mac with Catalog installed to import it.",
   },
 ];

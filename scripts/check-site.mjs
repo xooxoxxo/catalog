@@ -14,4 +14,19 @@ assert.ok(
     .find((doc) => doc["@type"] === "FAQPage")
     .mainEntity.some((q) => q.acceptedAnswer.text.includes("requires an NVD API key")),
 );
-console.log("4 links, release metadata and FAQ verified", target);
+
+// Check the compiled HTML, where Astro can drop whitespace around inline links.
+const repo = "https://github.com/xooxoxxo/catalog";
+const faq = html.match(/<section\b[^>]*\bid="faq"[^>]*>(.*?)<\/section>/s)?.[1];
+const footer = html.match(/<footer\b[^>]*>(.*?)<\/footer>/s)?.[1];
+assert.ok(faq && footer, "Expected the FAQ and footer");
+const links = [...faq.matchAll(/<li\b[^>]*>\s*<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a>\s*<\/li>/gs)];
+assert.deepEqual(links.map(([, href, label]) => [href, label]), [
+  [repo + "/issues", "View issues on GitHub"],
+  [repo, "Browse the source code"],
+]);
+for (const domain of ["xo.vision", "jovian.company"]) {
+  assert.ok(footer.includes(`href="https://${domain}"`), `Missing link to ${domain}`);
+}
+assert.ok(footer.replace(/<[^>]+>/g, "").includes("Built by xo.vision, a division of jovian.company."));
+console.log("Install links, metadata, FAQ and footer verified", target);

@@ -1,19 +1,16 @@
 ---
-// "Know what each one does." — pinned; on scroll an empty item is "Described":
-// button press -> loading -> filled description + tags. Driven by motion.ts.
 const highlights = [
-  { label: "Bring your own provider.", desc: "The claude or codex CLIs, a local ollama model, or any custom command." },
-  { label: "No keys baked in.", desc: "You decide which model sees your list; ollama keeps it fully offline." },
-  { label: "Metadata only.", desc: "Prompts use name, version and source. catalog never runs your binaries." },
-  { label: "Batch describe.", desc: "Enrich one tool or your entire catalog in a single pass." },
+  { label: "Model options.", desc: "Use Claude Code, Codex, a local Ollama model or a custom command." },
+  { label: "Data sent.", desc: "The model receives the name, version and source of each selected tool." },
+  { label: "Review.", desc: "Choose which descriptions and tags to save." },
 ];
 ---
 <section class="section demo demo-rev" data-describe-demo>
   <div class="demo-stage">
     <div class="container feat-grid">
       <div class="feat-copy">
-        <h2>Know what each one does.</h2>
-        <p class="lede">Point catalog at your own LLM and review suggested descriptions and tags before saving them, one tool at a time or in a batch.</p>
+        <h2>Optional AI descriptions</h2>
+        <p class="lede">Select one or more tools and click Describe to get suggested descriptions and tags.</p>
         <ul class="feat-list">
           {highlights.map((h) => (
             <li><span class="feat-dot" aria-hidden="true"></span><span><b>{h.label}</b> {h.desc}</span></li>
@@ -31,8 +28,7 @@ const highlights = [
             <p class="dd-empty" data-dd-empty>No description yet.</p>
             <div class="dd-spinner" data-dd-spinner><span class="dd-ring"></span><span>Describing…</span></div>
             <div class="dd-filled" data-dd-filled>
-              <p class="dd-desc" data-dd-desc>A fast, user-friendly alternative to <span class="mono">find</span>:
-                recursive, respects <span class="mono">.gitignore</span>, colorized output.</p>
+              <p class="dd-desc" data-dd-desc>Searches for files and directories by name. Skips paths listed in <span class="mono">.gitignore</span> by default.</p>
               <div class="dd-tags">
                 <span class="dd-tag" data-dd-tag>cli</span>
                 <span class="dd-tag" data-dd-tag>search</span>

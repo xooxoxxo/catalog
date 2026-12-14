@@ -1,6 +1,5 @@
 ---
-// "Everything, in one list." — pinned; a name query types itself in and rows
-// that don't match drop on each keystroke. Driven by motion.ts ([data-catalog-demo]).
+// motion.ts types "git" and hides rows that don't match.
 const rows = [
   { n: "ripgrep", s: "brew", tags: ["search", "rust"] },
   { n: "fd", s: "brew", tags: ["search", "rust"] },
@@ -16,18 +15,17 @@ const rows = [
   { n: "gitleaks", s: "brew", tags: ["git", "sec"] },
 ];
 const highlights = [
-  { label: "Multi-source scan.", desc: "Homebrew, Cargo, npm, pipx, uv, Go, Bun and the App Store." },
-  { label: "Instant search.", desc: "Fuzzy match by name or tag over a virtualized list." },
-  { label: "Group, favorite, tag.", desc: "Organize by source or tag, star what matters." },
+  { label: "Groups.", desc: "Group tools by package manager or by tags you add." },
+  { label: "Favorites.", desc: "Star a tool and filter the list to show only your favorites." },
+  { label: "Keyboard shortcuts.", desc: "Press ⌘K to search for a tool or command." },
 ];
 ---
 <section class="section demo" data-catalog-demo>
   <div class="demo-stage">
     <div class="container feat-grid">
       <div class="feat-copy">
-        <h2>Everything, in one list.</h2>
-        <p class="lede">catalog scans every package manager on your Mac into one searchable index, so
-          the tool you only half-remember is one keystroke away.</p>
+        <h2>Search by name or tag</h2>
+        <p class="lede">Type “git” to find tools like lazygit from Homebrew and git-delta from Cargo.</p>
         <ul class="feat-list">
           {highlights.map((h) => (
             <li><span class="feat-dot" aria-hidden="true"></span><span><b>{h.label}</b> {h.desc}</span></li>

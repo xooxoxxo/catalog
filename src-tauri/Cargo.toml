@@ -27,3 +27,6 @@ walkdir = "2"
 tauri-plugin-dialog = "2.8.1"
 tauri-plugin-notification = "2.5.1"
 
+tempfile = "3"
+security-framework = "3"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls", "form"] }

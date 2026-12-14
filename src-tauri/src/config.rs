@@ -21,8 +21,10 @@ pub struct Config {
     pub github_client_id: String,
     #[serde(default)]
     pub active_theme: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub nvd_api_key: String,
+    #[serde(default)]
+    pub nvd_key_set: bool,
 }
 
 pub fn defaults() -> Config {
@@ -69,6 +71,7 @@ pub fn defaults() -> Config {
         github_client_id: String::new(),
         active_theme: String::new(),
         nvd_api_key: String::new(),
+        nvd_key_set: false,
     }
 }
 
@@ -95,18 +98,20 @@ pub fn migrate_legacy_dir() {
 }
 
 /// Load config, seeding any missing built-in preset and a blank active.
-pub fn load_from(path: &Path) -> Config {
-    let mut cfg = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| toml::from_str::<Config>(&s).ok())
-        .unwrap_or_else(defaults);
+pub fn load_from(path: &Path) -> Result<Config, String> {
+    let mut cfg = match crate::persist::read(path)? {
+        None => defaults(),
+        Some(s) => toml::from_str::<Config>(&s).map_err(|_| {
+            "Invalid config.toml. Original preserved. Restore a valid file before saving."
+        })?,
+    };
     for (k, v) in defaults().providers {
         cfg.providers.entry(k).or_insert(v);
     }
     if cfg.active.trim().is_empty() || !cfg.providers.contains_key(&cfg.active) {
         cfg.active = "claude".into();
     }
-    cfg
+    Ok(cfg)
 }
 
 pub fn save_to(path: &Path, cfg: &Config) -> Result<(), String> {
@@ -114,17 +119,47 @@ pub fn save_to(path: &Path, cfg: &Config) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let toml = toml::to_string_pretty(cfg).map_err(|e| e.to_string())?;
-    std::fs::write(path, toml).map_err(|e| e.to_string())
+    crate::persist::write(path, &toml, false)
 }
 
+// Do not write a legacy plaintext secret back to disk, even in a backup.
+pub fn edit(change: impl FnOnce(&mut Config) -> Result<(), String>) -> Result<Config, String> {
+    let path = config_path();
+    crate::persist::locked(&path, || {
+        let mut cfg = load_from(&path)?;
+        if !cfg.nvd_api_key.is_empty() {
+            crate::services::set("catalog-nvd", &cfg.nvd_api_key)?;
+            cfg.nvd_api_key.clear();
+            cfg.nvd_key_set = true;
+            save_to(&path, &cfg)?;
+        }
+        let before = toml::to_string(&cfg).map_err(|e| e.to_string())?;
+        change(&mut cfg)?;
+        if toml::to_string(&cfg).map_err(|e| e.to_string())? != before {
+            save_to(&path, &cfg)?;
+        }
+        Ok(cfg)
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn credentials_are_omitted_and_bad_config_fails() {
+        let mut cfg = defaults();
+        cfg.nvd_api_key = "fixture".into();
+        assert!(!serde_json::to_string(&cfg).unwrap().contains("fixture"));
+        assert!(!toml::to_string(&cfg).unwrap().contains("fixture"));
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("config.toml");
+        std::fs::write(&p, "[broken").unwrap();
+        assert!(load_from(&p).is_err());
+    }
+    #[test]
     fn missing_file_yields_defaults() {
         let p = std::env::temp_dir().join("tooldex-cfg-missing.toml");
         let _ = std::fs::remove_file(&p);
-        let c = load_from(&p);
+        let c = load_from(&p).unwrap();
         assert_eq!(c.active, "claude");
         assert_eq!(c.providers.len(), 4);
         assert!(c.providers["ollama"].stdin);
@@ -137,7 +172,7 @@ mod tests {
         c.active = "ollama".into();
         c.providers.remove("codex"); // simulate a config without codex
         save_to(&p, &c).unwrap();
-        let loaded = load_from(&p);
+        let loaded = load_from(&p).unwrap();
         assert_eq!(loaded.active, "ollama"); // preserved
         assert!(loaded.providers.contains_key("codex")); // re-seeded
         std::fs::remove_file(&p).ok();
@@ -148,7 +183,7 @@ mod tests {
         let mut c = defaults();
         c.active = "nope".into();
         save_to(&p, &c).unwrap();
-        assert_eq!(load_from(&p).active, "claude");
+        assert_eq!(load_from(&p).unwrap().active, "claude");
         std::fs::remove_file(&p).ok();
     }
 }

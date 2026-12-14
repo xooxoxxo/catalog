@@ -1,7 +1,6 @@
 use crate::item::Item;
+use crate::{report::Report, services};
 use serde::Serialize;
-use std::io::Write;
-use std::process::{Command, Stdio};
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VulnInfo {
@@ -39,17 +38,13 @@ pub fn query_for(item: &Item) -> Option<(String, String, String)> {
     Some((eco.to_string(), item.name.clone(), v.to_string()))
 }
 
-fn json_escape(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
 // ---- /v1/querybatch response ----
 #[derive(serde::Deserialize)]
 struct BatchResp {
-    #[serde(default)]
     results: Vec<BatchResult>,
 }
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct BatchResult {
     #[serde(default)]
     vulns: Vec<BatchVuln>,
@@ -60,15 +55,27 @@ struct BatchVuln {
 }
 
 /// Per-query vuln-id lists, parallel to the queries array.
-pub fn parse_querybatch(json: &str) -> Vec<Vec<String>> {
-    match serde_json::from_str::<BatchResp>(json) {
-        Ok(r) => r
-            .results
-            .into_iter()
-            .map(|res| res.vulns.into_iter().map(|v| v.id).collect())
-            .collect(),
-        Err(_) => vec![],
+fn parse_querybatch(json: &str, expected: usize) -> Result<Vec<Vec<String>>, String> {
+    let batch: BatchResp = serde_json::from_str(json).map_err(|_| "Malformed OSV response")?;
+    if batch.results.len() != expected {
+        return Err("Incomplete OSV response".into());
     }
+    batch
+        .results
+        .into_iter()
+        .map(|r| {
+            r.vulns
+                .into_iter()
+                .map(|v| {
+                    if v.id.is_empty() {
+                        Err("Missing advisory ID".into())
+                    } else {
+                        Ok(v.id)
+                    }
+                })
+                .collect()
+        })
+        .collect()
 }
 
 // ---- /v1/vulns/{id} response ----
@@ -82,8 +89,6 @@ struct VulnResp {
     #[serde(default)]
     aliases: Vec<String>,
     #[serde(default)]
-    affected: Vec<Affected>,
-    #[serde(default)]
     database_specific: DbSpecific,
 }
 #[derive(serde::Deserialize, Default)]
@@ -91,22 +96,6 @@ struct DbSpecific {
     #[serde(default)]
     severity: Option<String>,
 }
-#[derive(serde::Deserialize)]
-struct Affected {
-    #[serde(default)]
-    ranges: Vec<VRange>,
-}
-#[derive(serde::Deserialize)]
-struct VRange {
-    #[serde(default)]
-    events: Vec<VEvent>,
-}
-#[derive(serde::Deserialize)]
-struct VEvent {
-    #[serde(default)]
-    fixed: Option<String>,
-}
-
 pub fn severity_of(id: &str, db_sev: Option<&str>) -> String {
     if id.starts_with("MAL-") {
         return "MALWARE".to_string();
@@ -130,12 +119,8 @@ pub fn parse_vuln(json: &str) -> Option<VulnInfo> {
     } else {
         String::new()
     };
-    let fixed = v
-        .affected
-        .iter()
-        .flat_map(|a| a.ranges.iter())
-        .flat_map(|r| r.events.iter())
-        .find_map(|e| e.fixed.clone());
+    // A detail record may cover many packages and ranges. Avoid unverified fix advice.
+    let fixed = None;
     let severity = severity_of(&v.id, v.database_specific.severity.as_deref());
     let url = format!("https://osv.dev/vulnerability/{}", v.id);
     Some(VulnInfo {
@@ -148,109 +133,88 @@ pub fn parse_vuln(json: &str) -> Option<VulnInfo> {
     })
 }
 
-fn curl_post_json(url: &str, body: &str) -> Option<String> {
-    let mut child = Command::new("curl")
-        .args([
-            "-s",
-            "--max-time",
-            "20",
-            "-H",
-            "Content-Type: application/json",
-            "--data-binary",
-            "@-",
-            url,
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    {
-        let mut si = child.stdin.take()?;
-        si.write_all(body.as_bytes()).ok()?;
-    } // drop si → close stdin so curl sends the request
-    let out = child.wait_with_output().ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        None
-    }
-}
-
-fn curl_get(url: &str) -> Option<String> {
-    let out = Command::new("curl")
-        .args(["-s", "--max-time", "20", url])
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        None
-    }
-}
-
-/// Scan queryable items against OSV. `progress(done, total)` runs over the affected set.
-pub fn scan<F: Fn(usize, usize)>(items: &[Item], progress: F) -> Vec<SecurityFinding> {
-    let q: Vec<(&Item, (String, String, String))> = items
+fn check<F: Fn(usize, usize)>(
+    items: &[Item],
+    progress: F,
+    post: impl FnOnce(String) -> Result<String, String>,
+    detail: impl Fn(&str) -> Option<VulnInfo>,
+) -> Report<SecurityFinding> {
+    let q: Vec<_> = items
         .iter()
-        .filter_map(|it| query_for(it).map(|t| (it, t)))
+        .filter_map(|it| query_for(it).map(|id| (it, id)))
         .collect();
+    let mut report = Report::new(items.len());
+    report.skipped = items.len() - q.len();
     if q.is_empty() {
-        return vec![];
+        return report;
     }
-
-    let queries: Vec<String> = q
-        .iter()
-        .map(|(_, (eco, name, ver))| {
-            format!(
-                r#"{{"package":{{"ecosystem":"{}","name":"{}"}},"version":"{}"}}"#,
-                eco,
-                json_escape(name),
-                json_escape(ver)
-            )
-        })
-        .collect();
-    let body = format!(r#"{{"queries":[{}]}}"#, queries.join(","));
-
-    let resp = match curl_post_json("https://api.osv.dev/v1/querybatch", &body) {
-        Some(r) => r,
-        None => return vec![],
+    let queries:Vec<_>=q.iter().map(|(_, (eco,name,version))|serde_json::json!({"package":{"ecosystem":eco,"name":name},"version":version})).collect();
+    let ids = match post(serde_json::json!({"queries":queries}).to_string())
+        .and_then(|s| parse_querybatch(&s, q.len()))
+    {
+        Ok(ids) => ids,
+        Err(e) => {
+            report.errors.push(e);
+            return report;
+        }
     };
-    let ids_per = parse_querybatch(&resp);
-
-    let affected: Vec<usize> = ids_per
-        .iter()
-        .enumerate()
-        .filter(|(_, ids)| !ids.is_empty())
-        .map(|(i, _)| i)
-        .collect();
-    let total = affected.len();
-
-    let mut out = Vec::new();
-    for (done, &i) in affected.iter().enumerate() {
-        if i >= q.len() {
-            break;
-        }
-        let (item, (eco, name, ver)) = &q[i];
-        let mut vulns = Vec::new();
-        for id in &ids_per[i] {
-            if let Some(d) =
-                curl_get(&format!("https://api.osv.dev/v1/vulns/{id}")).and_then(|j| parse_vuln(&j))
-            {
-                vulns.push(d);
-            }
-        }
-        if !vulns.is_empty() {
-            out.push(SecurityFinding {
-                item_id: item.id.clone(),
-                package: name.clone(),
-                version: ver.clone(),
-                ecosystem: eco.clone(),
+    report.checked = q.len();
+    for (i, ((it, (ecosystem, package, version)), ids)) in q.into_iter().zip(ids).enumerate() {
+        if !ids.is_empty() {
+            let vulns = ids
+                .into_iter()
+                .map(|id| {
+                    detail(&id).filter(|v| v.id == id).unwrap_or_else(|| {
+                        report.errors.push(format!("Missing details for {id}"));
+                        VulnInfo {
+                            url: format!("https://osv.dev/vulnerability/{id}"),
+                            id,
+                            severity: "UNKNOWN".into(),
+                            summary: "Advisory details unavailable".into(),
+                            aliases: vec![],
+                            fixed: None,
+                        }
+                    })
+                })
+                .collect();
+            report.rows.push(SecurityFinding {
+                item_id: it.id.clone(),
+                package,
+                version,
+                ecosystem,
                 vulns,
             });
         }
-        progress(done + 1, total);
+        progress(i + 1, report.checked);
     }
-    out
+    report
+}
+pub fn scan(
+    items: &[Item],
+    cancelled: &std::sync::atomic::AtomicBool,
+    progress: impl Fn(usize, usize),
+) -> Result<Report<SecurityFinding>, String> {
+    let client = services::client()?;
+    Ok(check(
+        items,
+        progress,
+        |body| {
+            services::text(
+                client
+                    .post("https://api.osv.dev/v1/querybatch")
+                    .header("Content-Type", "application/json")
+                    .body(body),
+            )
+        },
+        |id| {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return None;
+            }
+            services::text(client.get(format!("https://api.osv.dev/v1/vulns/{id}")))
+                .ok()
+                .and_then(|s| parse_vuln(&s))
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -272,6 +236,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn rejects_errors_and_truncated_batches() {
+        assert!(parse_querybatch(r#"{"results":[{"error":"unavailable"}]}"#, 1).is_err());
+        assert!(parse_querybatch(r#"{"results":[{"next_page_token":"next"}]}"#, 1).is_err());
+    }
     #[test]
     fn ecosystem_map() {
         assert_eq!(osv_ecosystem("npm"), Some("npm"));
@@ -298,14 +267,15 @@ mod tests {
     fn querybatch_parses_parallel_results() {
         let json = r#"{"results":[{"vulns":[{"id":"GHSA-1"},{"id":"CVE-2"}]},{},{"vulns":[{"id":"MAL-3"}]}]}"#;
         assert_eq!(
-            parse_querybatch(json),
+            parse_querybatch(json, 3).unwrap(),
             vec![
                 vec!["GHSA-1".to_string(), "CVE-2".to_string()],
                 vec![] as Vec<String>,
                 vec!["MAL-3".to_string()]
             ]
         );
-        assert_eq!(parse_querybatch("garbage"), Vec::<Vec<String>>::new());
+        assert!(parse_querybatch("garbage", 1).is_err());
+        assert!(parse_querybatch(json, 4).is_err());
     }
 
     #[test]
@@ -328,7 +298,7 @@ mod tests {
         assert_eq!(v.aliases, vec!["CVE-2021-23337"]);
         assert_eq!(v.summary, "Prototype pollution");
         assert_eq!(v.severity, "HIGH");
-        assert_eq!(v.fixed.as_deref(), Some("4.17.21"));
+        assert_eq!(v.fixed, None);
         assert_eq!(v.url, "https://osv.dev/vulnerability/GHSA-jf85");
     }
 
@@ -342,7 +312,21 @@ mod tests {
     }
 
     #[test]
-    fn json_escape_quotes_and_backslashes() {
-        assert_eq!(json_escape(r#"a"b\c"#), r#"a\"b\\c"#);
+    fn coverage_requires_responses_and_keeps_unresolved_ids() {
+        let data = [item("npm", "x", Some("1")), item("go", "y", None)];
+        let run = |s: Result<String, String>| check(&data, |_, _| {}, |_| s, |_| None);
+        let failed = run(Err("offline".into()));
+        assert_eq!(failed.checked, 0);
+        assert!(!failed.errors.is_empty());
+        let ok = run(Ok(r#"{"results":[{}]}"#.into()));
+        assert!(ok.errors.is_empty());
+        assert_eq!(ok.checked, 1);
+        assert_eq!(ok.skipped, 1);
+        let partial = run(Ok(r#"{"results":[{"vulns":[{"id":"GHSA-1"}]}]}"#.into()));
+        assert_eq!(partial.rows[0].vulns[0].id, "GHSA-1");
+        assert!(!partial.errors.is_empty());
+        let zero = check(&data[1..], |_, _| {}, |_| panic!(), |_| None);
+        assert_eq!(zero.skipped, 1);
+        assert_eq!(zero.checked, 0);
     }
 }

@@ -12,3 +12,11 @@ pub struct Item {
     pub raw_desc: Option<String>,
     pub installed_on_request: Option<bool>,
 }
+
+impl Item {
+    pub fn provider(&self) -> &str {
+        self.id
+            .split_once(':')
+            .map_or(&self.source, |(provider, _)| provider)
+    }
+}

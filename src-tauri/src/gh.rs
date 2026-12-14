@@ -1,5 +1,5 @@
+use crate::services;
 use serde::Serialize;
-use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct DeviceCode {
@@ -111,7 +111,6 @@ pub fn parse_user(json: &str) -> Option<GithubUser> {
 }
 
 const KC_SERVICE: &str = "catalog-github";
-const KC_ACCOUNT: &str = "token";
 
 /// Public OAuth-app Client ID for "catalog". Device flow has no client secret,
 /// so shipping this is safe (same as the `gh` CLI). Used unless the user sets
@@ -127,128 +126,54 @@ pub fn resolve_client_id(c: &str) -> &str {
     }
 }
 
-fn kc_set(token: &str) -> Result<(), String> {
-    let ok = Command::new("security")
-        .args([
-            "add-generic-password",
-            "-U",
-            "-s",
-            KC_SERVICE,
-            "-a",
-            KC_ACCOUNT,
-            "-w",
-            token,
-        ])
-        .status()
-        .map_err(|e| e.to_string())?
-        .success();
-    if ok {
-        Ok(())
-    } else {
-        Err("keychain write failed".into())
-    }
-}
-fn kc_get() -> Option<String> {
-    let out = Command::new("security")
-        .args([
-            "find-generic-password",
-            "-s",
-            KC_SERVICE,
-            "-a",
-            KC_ACCOUNT,
-            "-w",
-        ])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if s.is_empty() {
-        None
-    } else {
-        Some(s)
-    }
+fn kc_get() -> Result<Option<String>, String> {
+    services::get(KC_SERVICE)
 }
 pub fn disconnect() -> Result<(), String> {
-    let _ = Command::new("security")
-        .args([
-            "delete-generic-password",
-            "-s",
-            KC_SERVICE,
-            "-a",
-            KC_ACCOUNT,
-        ])
-        .status();
-    Ok(())
+    services::set(KC_SERVICE, "")
 }
 
-fn post_form(url: &str, body: &str) -> Option<String> {
-    let out = Command::new("curl")
-        .args([
-            "-s",
-            "--max-time",
-            "20",
-            "-H",
-            "Accept: application/json",
-            "-H",
-            "User-Agent: catalog",
-            "-d",
-            body,
-            url,
-        ])
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        None
-    }
+fn get_auth(url: &str, token: &str) -> Result<String, String> {
+    services::text(
+        services::client()?
+            .get(url)
+            .bearer_auth(token)
+            .header("Accept", "application/json"),
+    )
 }
-fn get_auth(url: &str, token: &str) -> Option<String> {
-    let out = Command::new("curl")
-        .args([
-            "-s",
-            "--max-time",
-            "20",
-            "-H",
-            &format!("Authorization: Bearer {token}"),
-            "-H",
-            "User-Agent: catalog",
-            "-H",
-            "Accept: application/json",
-            url,
-        ])
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+pub fn device_start(client_id: &str, write_stars: bool) -> Result<DeviceCode, String> {
+    let scope = if write_stars {
+        "read:user public_repo"
     } else {
-        None
-    }
-}
-
-pub fn device_start(client_id: &str) -> Result<DeviceCode, String> {
-    let client_id = resolve_client_id(client_id);
-    // scope space pre-encoded (%20); curl -d sends the body verbatim.
-    let body = format!("client_id={client_id}&scope=read:user%20public_repo");
-    let resp = post_form("https://github.com/login/device/code", &body).ok_or("request failed")?;
-    parse_device_code(&resp).ok_or_else(|| {
-        format!(
-            "unexpected response: {}",
-            resp.chars().take(160).collect::<String>()
-        )
-    })
+        "read:user"
+    };
+    let resp = services::text(
+        services::client()?
+            .post("https://github.com/login/device/code")
+            .header("Accept", "application/json")
+            .form(&[
+                ("client_id", resolve_client_id(client_id)),
+                ("scope", scope),
+            ]),
+    )?;
+    parse_device_code(&resp).ok_or_else(|| "Invalid GitHub device response".into())
 }
 
 pub fn device_poll(client_id: &str, device_code: &str) -> Result<&'static str, String> {
     let client_id = resolve_client_id(client_id);
-    let body = format!("client_id={client_id}&device_code={device_code}&grant_type=urn:ietf:params:oauth:grant-type:device_code");
-    let resp =
-        post_form("https://github.com/login/oauth/access_token", &body).ok_or("request failed")?;
+    let resp = services::text(
+        services::client()?
+            .post("https://github.com/login/oauth/access_token")
+            .header("Accept", "application/json")
+            .form(&[
+                ("client_id", client_id),
+                ("device_code", device_code),
+                ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+            ]),
+    )?;
     Ok(match parse_poll(&resp) {
         PollResult::Connected(t) => {
-            kc_set(&t)?;
+            services::set(KC_SERVICE, &t)?;
             "connected"
         }
         PollResult::Pending => "pending",
@@ -259,23 +184,22 @@ pub fn device_poll(client_id: &str, device_code: &str) -> Result<&'static str, S
     })
 }
 
-pub fn status() -> GithubStatus {
+pub fn status() -> Result<GithubStatus, String> {
     let disconnected = GithubStatus {
         connected: false,
         login: None,
         avatar_url: None,
     };
-    let Some(token) = kc_get() else {
-        return disconnected;
+    let Some(token) = kc_get()? else {
+        return Ok(disconnected);
     };
-    match get_auth("https://api.github.com/user", &token).and_then(|j| parse_user(&j)) {
-        Some(u) => GithubStatus {
-            connected: true,
-            login: Some(u.login),
-            avatar_url: Some(u.avatar_url),
-        },
-        None => disconnected,
-    }
+    let u = parse_user(&get_auth("https://api.github.com/user", &token)?)
+        .ok_or("Invalid GitHub profile")?;
+    Ok(GithubStatus {
+        connected: true,
+        login: Some(u.login),
+        avatar_url: Some(u.avatar_url),
+    })
 }
 
 #[derive(serde::Deserialize)]
@@ -295,9 +219,10 @@ struct StarRepo {
     stargazers_count: u64,
     html_url: String,
 }
-pub fn parse_stars(json: &str) -> Vec<Repo> {
-    let raw: Vec<StarRepo> = serde_json::from_str(json).unwrap_or_default();
-    raw.into_iter()
+pub fn parse_stars(json: &str) -> Result<Vec<Repo>, String> {
+    let raw: Vec<StarRepo> = serde_json::from_str(json).map_err(|_| "Invalid GitHub response")?;
+    Ok(raw
+        .into_iter()
         .map(|r| Repo {
             full_name: r.full_name,
             name: r.name,
@@ -307,89 +232,59 @@ pub fn parse_stars(json: &str) -> Vec<Repo> {
             stars: r.stargazers_count,
             html_url: r.html_url,
         })
-        .collect()
+        .collect())
 }
-
-fn get_auth_raw(url: &str, token: &str) -> Option<String> {
-    // -f: fail (non-zero) on HTTP 4xx/5xx (e.g. 404 no-README) so we don't return an error body
-    let out = Command::new("curl")
-        .args([
-            "-sf",
-            "--max-time",
-            "20",
-            "-H",
-            &format!("Authorization: Bearer {token}"),
-            "-H",
-            "User-Agent: catalog",
-            "-H",
-            "Accept: application/vnd.github.raw",
-            url,
-        ])
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        None
-    }
-}
-
 fn write_auth(method: &str, url: &str, token: &str) -> Result<(), String> {
-    let out = Command::new("curl")
-        .args([
-            "-s",
-            "-o",
-            "/dev/null",
-            "-w",
-            "%{http_code}",
-            "-X",
-            method,
-            "--max-time",
-            "20",
-            "-H",
-            &format!("Authorization: Bearer {token}"),
-            "-H",
-            "User-Agent: catalog",
-            "-H",
-            "Content-Length: 0",
-            url,
-        ])
-        .output()
-        .map_err(|e| e.to_string())?;
-    let code = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if code == "204" || code == "200" {
-        Ok(())
-    } else {
-        Err(format!("github returned {code}"))
-    }
+    let method = match method {
+        "PUT" => reqwest::Method::PUT,
+        "DELETE" => reqwest::Method::DELETE,
+        _ => return Err("Unsupported action".into()),
+    };
+    services::text(
+        services::client()?
+            .request(method, url)
+            .bearer_auth(token)
+            .header("Content-Length", "0"),
+    )
+    .map(|_| ())
 }
-
 pub fn list_stars() -> Result<Vec<Repo>, String> {
-    let token = kc_get().ok_or("not connected")?;
+    let token = kc_get()?.ok_or("not connected")?;
     let mut all = Vec::new();
     for page in 1..=20 {
         let url = format!("https://api.github.com/user/starred?per_page=100&page={page}");
-        let body = get_auth(&url, &token).ok_or("request failed")?;
-        let repos = parse_stars(&body);
-        if repos.is_empty() {
-            break;
-        }
+        let body = get_auth(&url, &token)?;
+        let repos = parse_stars(&body)?;
+        let last = repos.len() < 100;
         all.extend(repos);
+        if last {
+            return Ok(all);
+        }
+    }
+    let more = parse_stars(&get_auth(
+        "https://api.github.com/user/starred?per_page=100&page=21",
+        &token,
+    )?)?;
+    if !more.is_empty() {
+        return Err("More than 2,000 stars. View the complete list on GitHub.".into());
     }
     Ok(all)
 }
 
 pub fn readme(owner: &str, repo: &str) -> Result<String, String> {
-    let token = kc_get().ok_or("not connected")?;
-    get_auth_raw(
-        &format!("https://api.github.com/repos/{owner}/{repo}/readme"),
-        &token,
+    let token = kc_get()?.ok_or("not connected")?;
+    services::text(
+        services::client()?
+            .get(format!(
+                "https://api.github.com/repos/{owner}/{repo}/readme"
+            ))
+            .bearer_auth(token)
+            .header("Accept", "application/vnd.github.raw"),
     )
-    .ok_or_else(|| "no README".into())
 }
 
 pub fn star(owner: &str, repo: &str) -> Result<(), String> {
-    let token = kc_get().ok_or("not connected")?;
+    let token = kc_get()?.ok_or("not connected")?;
     write_auth(
         "PUT",
         &format!("https://api.github.com/user/starred/{owner}/{repo}"),
@@ -397,7 +292,7 @@ pub fn star(owner: &str, repo: &str) -> Result<(), String> {
     )
 }
 pub fn unstar(owner: &str, repo: &str) -> Result<(), String> {
-    let token = kc_get().ok_or("not connected")?;
+    let token = kc_get()?.ok_or("not connected")?;
     write_auth(
         "DELETE",
         &format!("https://api.github.com/user/starred/{owner}/{repo}"),
@@ -468,7 +363,7 @@ mod tests {
           {"full_name":"BurntSushi/ripgrep","name":"ripgrep","owner":{"login":"BurntSushi"},"description":"recursively search","language":"Rust","stargazers_count":45000,"html_url":"https://github.com/BurntSushi/ripgrep"},
           {"full_name":"x/y","name":"y","owner":{"login":"x"},"stargazers_count":3,"html_url":"https://github.com/x/y"}
         ]"#;
-        let v = parse_stars(json);
+        let v = parse_stars(json).unwrap();
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].owner, "BurntSushi");
         assert_eq!(v[0].name, "ripgrep");
@@ -476,6 +371,6 @@ mod tests {
         assert_eq!(v[0].stars, 45000);
         assert_eq!(v[1].description, None);
         assert_eq!(v[1].language, None);
-        assert!(parse_stars("garbage").is_empty());
+        assert!(parse_stars("garbage").is_err());
     }
 }

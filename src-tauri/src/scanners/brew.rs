@@ -1,6 +1,5 @@
 use crate::item::Item;
 use serde::Deserialize;
-use std::process::Command;
 
 #[derive(Deserialize)]
 struct BrewRoot {
@@ -28,17 +27,8 @@ struct Cask {
     version: Option<String>,
 }
 
-/// Runner: execute brew and parse. Returns Err if brew exists but failed;
-/// returns Ok(vec![]) handling is left to scan_all (which treats Err as empty).
 pub fn scan() -> Result<Vec<Item>, String> {
-    let out = Command::new(crate::sys::brew_bin())
-        .args(["info", "--json=v2", "--installed"])
-        .output()
-        .map_err(|e| format!("failed to run brew: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("brew exited {}", out.status));
-    }
-    let json = String::from_utf8_lossy(&out.stdout);
+    let json = super::read_manager("brew", &["info", "--json=v2", "--installed"])?;
     parse_brew_json(&json).map_err(|e| format!("parse error: {e}"))
 }
 

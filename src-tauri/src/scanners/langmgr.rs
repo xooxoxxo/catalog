@@ -1,6 +1,5 @@
 use crate::item::Item;
 use serde::Deserialize;
-use std::process::Command;
 
 fn mk(source: &str, name: &str, version: Option<String>) -> Item {
     Item {
@@ -68,7 +67,6 @@ pub fn parse_uv_tool(stdout: &str) -> Vec<Item> {
 // ---- pipx: `pipx list --json` -> { venvs: { name: { metadata: { main_package: { package, package_version }}}}} ----
 #[derive(Deserialize)]
 struct PipxRoot {
-    #[serde(default)]
     venvs: std::collections::HashMap<String, PipxVenv>,
 }
 #[derive(Deserialize)]
@@ -102,6 +100,7 @@ pub fn parse_pipx_list(json: &str) -> Vec<Item> {
 }
 
 // ---- bun: globally-linked packages live as dirs under ~/.bun/install/global/node_modules ----
+#[cfg(test)]
 pub fn parse_bun_globals(names: &[String]) -> Vec<Item> {
     names
         .iter()
@@ -110,51 +109,103 @@ pub fn parse_bun_globals(names: &[String]) -> Vec<Item> {
         .collect()
 }
 
-fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    // env PATH augmented so bare `npm`/`cargo`/`uv`/`pipx` resolve under the GUI PATH.
-    let out = Command::new(cmd)
-        .args(args)
-        .env("PATH", super::dev_path())
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        None
+fn run(cmd: &str, args: &[&str]) -> Result<Vec<Item>, String> {
+    let s = super::read_manager(cmd, args)?;
+    let rows = match cmd {
+        "npm" => {
+            let value: serde_json::Value = serde_json::from_str(&s).map_err(|e| e.to_string())?;
+            if !value["dependencies"].is_object() && !value["name"].is_string() {
+                return Err("unexpected npm output".into());
+            }
+            serde_json::from_value::<NpmRoot>(value).map_err(|e| e.to_string())?;
+            parse_npm_global(&s)
+        }
+        "pipx" => {
+            serde_json::from_str::<PipxRoot>(&s).map_err(|e| e.to_string())?;
+            parse_pipx_list(&s)
+        }
+        "cargo" => parse_cargo_install(&s),
+        _ => parse_uv_tool(&s),
+    };
+    if matches!(cmd, "cargo" | "uv")
+        && rows.len()
+            != s.lines()
+                .filter(|l| !l.trim().is_empty() && !l.starts_with(' ') && !l.starts_with('-'))
+                .count()
+    {
+        return Err(format!("invalid {cmd} list"));
     }
+    Ok(rows)
 }
 
-/// Aggregate every language manager that is present. Absent tool → contributes nothing.
-pub fn scan() -> Result<Vec<Item>, String> {
-    let mut items = Vec::new();
-    if let Some(o) = run("npm", &["ls", "-g", "--json"]) {
-        items.extend(parse_npm_global(&o));
-    }
-    if let Some(o) = run("cargo", &["install", "--list"]) {
-        items.extend(parse_cargo_install(&o));
-    }
-    if let Some(o) = run("uv", &["tool", "list"]) {
-        items.extend(parse_uv_tool(&o));
-    }
-    if let Some(o) = run("pipx", &["list", "--json"]) {
-        items.extend(parse_pipx_list(&o));
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let dir = format!("{home}/.bun/install/global/node_modules");
-        if let Ok(rd) = std::fs::read_dir(&dir) {
-            let names: Vec<String> = rd
-                .filter_map(|e| e.ok())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
-            items.extend(parse_bun_globals(&names));
+fn bun(dir: &std::path::Path) -> Result<Vec<Item>, String> {
+    let mut rows = Vec::new();
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && dir.ends_with("node_modules")
+                && super::resolve("bun").is_some() =>
+        {
+            return Ok(rows)
         }
+        Err(e) => return Err(e.to_string()),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || !entry.path().is_dir() {
+            continue;
+        }
+        if name.starts_with('@') && dir.ends_with("node_modules") {
+            rows.extend(bun(&entry.path())?);
+            continue;
+        }
+        let manifest =
+            std::fs::read(entry.path().join("package.json")).map_err(|e| e.to_string())?;
+        let pkg: serde_json::Value =
+            serde_json::from_slice(&manifest).map_err(|e| e.to_string())?;
+        rows.push(mk(
+            "bun",
+            pkg["name"].as_str().ok_or("missing name")?,
+            pkg["version"].as_str().map(String::from),
+        ));
     }
-    Ok(items)
+    Ok(rows)
+}
+
+pub fn scan() -> Vec<super::Source> {
+    let root = std::env::var("HOME").unwrap_or_default();
+    vec![
+        ("npm", run("npm", &["ls", "-g", "--json"])),
+        ("cargo", run("cargo", &["install", "--list"])),
+        ("uv", run("uv", &["tool", "list"])),
+        ("pipx", run("pipx", &["list", "--json"])),
+        (
+            "bun",
+            bun(&std::path::Path::new(&root).join(".bun/install/global/node_modules")),
+        ),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scoped_bun_is_versioned() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("node_modules");
+        let p = mods.join("@scope/tool");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::write(
+            p.join("package.json"),
+            r#"{"name":"@scope/tool","version":"2.1"}"#,
+        )
+        .unwrap();
+        let v = bun(&mods).unwrap();
+        assert_eq!(v[0].id, "bun:@scope/tool");
+        assert_eq!(v[0].version.as_deref(), Some("2.1"));
+    }
     #[test]
     fn npm_parses() {
         let v = parse_npm_global(include_str!("../../tests/fixtures/npm-global.json"));

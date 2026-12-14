@@ -1,8 +1,8 @@
 use crate::config::Provider;
 use crate::item::Item;
 use serde::{Deserialize, Serialize};
-use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::sync::atomic::AtomicBool;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suggestion {
@@ -16,15 +16,6 @@ pub fn build_prompt(item: &Item) -> String {
     let mut ctx = format!("name: {}\nsource: {}", item.name, item.source);
     if let Some(v) = &item.version {
         ctx.push_str(&format!("\nversion: {v}"));
-    }
-    if let Some(p) = &item.exec_path {
-        ctx.push_str(&format!("\npath: {p}"));
-    }
-    if let Some(d) = &item.raw_desc {
-        ctx.push_str(&format!("\nknown description: {d}"));
-    }
-    if let Some(h) = &item.homepage {
-        ctx.push_str(&format!("\nhomepage: {h}"));
     }
     format!(
         "You are cataloguing software installed on a developer's Mac. \
@@ -77,22 +68,15 @@ fn resolve_command(cmd: &str) -> String {
     if cmd.contains('/') {
         return cmd.to_string();
     }
-    let home = std::env::var("HOME").unwrap_or_default();
-    for dir in [
-        format!("{home}/.local/bin"),
-        "/opt/homebrew/bin".into(),
-        "/usr/local/bin".into(),
-    ] {
-        let p = format!("{dir}/{cmd}");
-        if std::path::Path::new(&p).exists() {
-            return p;
-        }
-    }
-    cmd.to_string()
+    crate::scanners::resolve(cmd).unwrap_or_else(|| cmd.to_owned())
 }
 
 /// Run a provider command with the prompt (arg-substitution or stdin), return stdout.
-pub fn run_provider(p: &Provider, prompt: &str) -> Result<String, String> {
+pub fn run_provider(
+    p: &Provider,
+    prompt: &str,
+    cancel: Option<&AtomicBool>,
+) -> Result<String, String> {
     if p.command.trim().is_empty() {
         return Err("no provider command configured".into());
     }
@@ -102,79 +86,36 @@ pub fn run_provider(p: &Provider, prompt: &str) -> Result<String, String> {
     cmd.args(&argv);
     cmd.current_dir(std::env::temp_dir()); // ponytail: temp cwd → provider can't load project MCP / enumerate $HOME
     cmd.env("PATH", crate::scanners::dev_path()); // GUI PATH is minimal → claude couldn't find node
-    let out = if p.stdin {
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| format!("failed to run {bin}: {e}"))?;
-        {
-            let mut sin = child.stdin.take().ok_or("no stdin")?;
-            sin.write_all(prompt.as_bytes())
-                .map_err(|e| e.to_string())?;
-            // sin drops here → EOF
-        }
-        child.wait_with_output().map_err(|e| e.to_string())?
-    } else {
-        cmd.output()
-            .map_err(|e| format!("failed to run {bin}: {e}"))?
-    };
-    if !out.status.success() {
-        return Err(format!(
-            "{} exited {}: {}",
-            p.command,
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        ));
+    let (status, result) = crate::process::run(cmd, p.stdin.then_some(prompt), 120, cancel)?;
+    if !status.success() {
+        return Err(format!("Provider exited {status}"));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-/// Reachability probe (short-timeout TCP connect).
-pub fn check_online() -> bool {
-    use std::net::ToSocketAddrs;
-    use std::time::Duration;
-    "1.1.1.1:443"
-        .to_socket_addrs()
-        .ok()
-        .and_then(|mut a| a.next())
-        .map(|sa| std::net::TcpStream::connect_timeout(&sa, Duration::from_secs(2)).is_ok())
-        .unwrap_or(false)
+    Ok(result)
 }
 
 /// Describe an item using the active provider from config.
-pub fn describe(item: &Item) -> Result<Suggestion, String> {
-    let cfg = crate::config::load_from(&crate::config::config_path());
+pub fn describe(item: &Item, cancel: &AtomicBool) -> Result<Suggestion, String> {
+    let cfg = crate::config::load_from(&crate::config::config_path())?;
     let p = cfg
         .providers
         .get(&cfg.active)
         .ok_or("active provider not found")?;
     let prompt = build_prompt(item);
-    let out = run_provider(p, &prompt)?;
+    let out = run_provider(p, &prompt, Some(cancel))?;
     parse_suggestion(&out)
 }
 
-/// Pure: build ONE prompt describing many items at once. Keys are the exact item ids.
+/// Pure: build ONE prompt describing many items at once. Numeric keys keep internal identifiers local.
 /// Metadata only — never instructs running a binary (same invariant as build_prompt).
 pub fn build_batch_prompt(items: &[Item]) -> String {
     let mut blocks = String::new();
-    for it in items {
+    for (i, it) in items.iter().enumerate() {
         blocks.push_str(&format!(
             "\n[{}]\nname: {}\nsource: {}",
-            it.id, it.name, it.source
+            i, it.name, it.source
         ));
         if let Some(v) = &it.version {
             blocks.push_str(&format!("\nversion: {v}"));
-        }
-        if let Some(p) = &it.exec_path {
-            blocks.push_str(&format!("\npath: {p}"));
-        }
-        if let Some(d) = &it.raw_desc {
-            blocks.push_str(&format!("\nknown description: {d}"));
-        }
-        if let Some(h) = &it.homepage {
-            blocks.push_str(&format!("\nhomepage: {h}"));
         }
         blocks.push('\n');
     }
@@ -213,14 +154,24 @@ pub fn parse_batch(stdout: &str) -> std::collections::BTreeMap<String, Suggestio
 /// Describe many items in one provider call via the active provider.
 pub fn describe_batch(
     items: &[Item],
+    cancel: &AtomicBool,
 ) -> Result<std::collections::BTreeMap<String, Suggestion>, String> {
-    let cfg = crate::config::load_from(&crate::config::config_path());
+    let cfg = crate::config::load_from(&crate::config::config_path())?;
     let p = cfg
         .providers
         .get(&cfg.active)
         .ok_or("active provider not found")?;
-    let out = run_provider(p, &build_batch_prompt(items))?;
-    Ok(parse_batch(&out))
+    let out = run_provider(p, &build_batch_prompt(items), Some(cancel))?;
+    let mut suggestions = parse_batch(&out);
+    Ok(items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| {
+            suggestions
+                .remove(&i.to_string())
+                .map(|s| (item.id.clone(), s))
+        })
+        .collect())
 }
 
 /// Pure: build the theme-palette prompt. Names every token; demands JSON only.
@@ -252,12 +203,12 @@ pub fn theme_palette(
     vibe: &str,
     base: &str,
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let cfg = crate::config::load_from(&crate::config::config_path());
+    let cfg = crate::config::load_from(&crate::config::config_path())?;
     let p = cfg
         .providers
         .get(&cfg.active)
         .ok_or("active provider not found")?;
-    let out = run_provider(p, &build_theme_prompt(vibe, base))?;
+    let out = run_provider(p, &build_theme_prompt(vibe, base), None)?;
     parse_palette(&out)
 }
 
@@ -285,7 +236,7 @@ mod tests {
         let p = build_prompt(&item());
         assert!(p.contains("name: zap"));
         assert!(p.contains("source: orphan"));
-        assert!(p.contains("path: /usr/local/bin/zap"));
+        assert!(!p.contains("/usr/local"));
         assert!(p.to_lowercase().contains("json"));
         assert!(!p.to_lowercase().contains("--help")); // never runs the binary
     }
@@ -327,7 +278,8 @@ mod tests {
     fn batch_prompt_lists_ids_metadata_only() {
         let items = vec![item()];
         let p = build_batch_prompt(&items);
-        assert!(p.contains("[orphan:/usr/local/bin/zap]"));
+        assert!(p.contains("[0]"));
+        assert!(!p.contains("/usr/local"));
         assert!(p.contains("name: zap"));
         assert!(p.to_lowercase().contains("json"));
         assert!(!p.to_lowercase().contains("--help"));
@@ -401,7 +353,7 @@ mod tests {
             stdin: false,
             requires_online: false,
         };
-        assert!(run_provider(&p, "x").is_err());
+        assert!(run_provider(&p, "x", None).is_err());
     }
 
     #[test]
@@ -412,7 +364,7 @@ mod tests {
             stdin: true,
             requires_online: false,
         };
-        let out = run_provider(&p, "hello-stdin").unwrap();
+        let out = run_provider(&p, "hello-stdin", None).unwrap();
         assert!(out.contains("hello-stdin"));
     }
 }

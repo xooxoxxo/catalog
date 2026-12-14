@@ -97,24 +97,6 @@ pub fn has_man(name: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Absolute Homebrew prefix (`/opt/homebrew` on Apple Silicon, `/usr/local` on
-/// Intel). GUI apps inherit a minimal PATH, so brew is addressed absolutely.
-pub fn brew_prefix() -> &'static str {
-    if std::path::Path::new("/opt/homebrew/bin/brew").exists() {
-        "/opt/homebrew"
-    } else {
-        "/usr/local"
-    }
-}
-
-/// Absolute path to the `brew` binary.
-pub fn brew_bin() -> &'static str {
-    match brew_prefix() {
-        "/opt/homebrew" => "/opt/homebrew/bin/brew",
-        _ => "/usr/local/bin/brew",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

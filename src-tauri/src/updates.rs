@@ -12,9 +12,7 @@ pub struct Update {
 // ---- brew outdated --json=v2 ----
 #[derive(Deserialize)]
 struct BrewOutdated {
-    #[serde(default)]
     formulae: Vec<BrewOut>,
-    #[serde(default)]
     casks: Vec<BrewOut>,
 }
 #[derive(Deserialize)]
@@ -93,44 +91,61 @@ pub fn parse_mas_outdated(stdout: &str) -> Vec<Update> {
         .collect()
 }
 
-fn run(cmd: &str, args: &[&str]) -> Option<String> {
-    // resolve brew at its known prefix; others on PATH
-    let bin = if cmd == "brew" {
-        crate::sys::brew_bin()
-    } else {
-        cmd
+pub fn check(source: &str, cancel: &std::sync::atomic::AtomicBool) -> Result<Vec<Update>, String> {
+    let args: &[&str] = match source {
+        "brew" => &["outdated", "--json=v2"],
+        "npm" => &["outdated", "-g", "--json"],
+        "mas" => &["outdated"],
+        _ => return Err("Unknown manager".into()),
     };
-    // GUI apps inherit a minimal PATH → bare `npm`/`mas` lookups fail. Inject dev PATH.
-    let out = Command::new(bin)
-        .args(args)
-        .env("PATH", crate::scanners::dev_path())
-        .output()
-        .ok()?;
-    // brew/npm `outdated` exit non-zero when there ARE outdated items, but still print JSON → take stdout regardless
-    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    let mut cmd = Command::new(crate::scanners::resolve(source).ok_or("missing manager")?);
+    cmd.args(args).env("PATH", crate::scanners::dev_path());
+    let (status, text) = crate::process::run(cmd, None, 90, Some(cancel))?;
+    interpret(source, status.code(), &text)
 }
-
-pub fn check_brew() -> Vec<Update> {
-    run("brew", &["outdated", "--json=v2"])
-        .map(|o| parse_brew_outdated(&o))
-        .unwrap_or_default()
-}
-
-pub fn check_npm() -> Vec<Update> {
-    run("npm", &["outdated", "-g", "--json"])
-        .map(|o| parse_npm_outdated(&o))
-        .unwrap_or_default()
-}
-
-pub fn check_mas() -> Vec<Update> {
-    run("mas", &["outdated"])
-        .map(|o| parse_mas_outdated(&o))
-        .unwrap_or_default()
+fn interpret(manager: &str, status: Option<i32>, s: &str) -> Result<Vec<Update>, String> {
+    let rows = match manager {
+        "brew" => {
+            serde_json::from_str::<BrewOutdated>(s).map_err(|_| "invalid brew response")?;
+            parse_brew_outdated(s)
+        }
+        "npm" => {
+            serde_json::from_str::<HashMap<String, NpmOut>>(s)
+                .map_err(|_| "invalid npm response")?;
+            parse_npm_outdated(s)
+        }
+        "mas" => {
+            let v = parse_mas_outdated(s);
+            if v.len() != s.lines().filter(|l| !l.trim().is_empty()).count() {
+                return Err("invalid App Store response".into());
+            }
+            v
+        }
+        _ => return Err("unknown manager".into()),
+    };
+    if status == Some(0) || (status == Some(1) && manager != "mas" && !rows.is_empty()) {
+        Ok(rows)
+    } else {
+        Err("manager failed".into())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exit_status_and_shape_must_agree() {
+        assert!(interpret(
+            "npm",
+            Some(1),
+            include_str!("../tests/fixtures/npm-outdated.json")
+        )
+        .is_ok());
+        assert!(interpret("npm", Some(1), "{}").is_err());
+        assert!(interpret("npm", Some(0), "{}").unwrap().is_empty());
+        assert!(interpret("brew", Some(0), "{}").is_err());
+        assert!(interpret("mas", Some(0), "failed").is_err());
+    }
     #[test]
     fn brew_parses_formulae_and_casks() {
         let v = parse_brew_outdated(include_str!("../tests/fixtures/brew-outdated.json"));

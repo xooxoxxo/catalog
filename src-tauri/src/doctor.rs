@@ -50,7 +50,7 @@ pub fn find_shadowed(entries: &[(String, String)]) -> Vec<Shadow> {
 /// Runner: walk $PATH in order, collecting executables (for shadow detection),
 /// broken symlinks, and PATH entries that aren't directories.
 pub fn run_doctor() -> DoctorReport {
-    let path_var = std::env::var("PATH").unwrap_or_default();
+    let path_var = crate::scanners::dev_path();
     let mut entries: Vec<(String, String)> = Vec::new();
     let mut broken: Vec<BrokenLink> = Vec::new();
     let mut bad_dirs: Vec<String> = Vec::new();

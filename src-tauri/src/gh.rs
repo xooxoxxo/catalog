@@ -34,6 +34,7 @@ pub struct GithubStatus {
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Repo {
+    pub avatar_url: Option<String>,
     pub full_name: String,
     pub name: String,
     pub owner: String,
@@ -205,6 +206,7 @@ pub fn status() -> Result<GithubStatus, String> {
 #[derive(serde::Deserialize)]
 struct StarOwner {
     login: String,
+    avatar_url: Option<String>,
 }
 #[derive(serde::Deserialize)]
 struct StarRepo {
@@ -227,6 +229,10 @@ pub fn parse_stars(json: &str) -> Result<Vec<Repo>, String> {
             full_name: r.full_name,
             name: r.name,
             owner: r.owner.login,
+            avatar_url: r
+                .owner
+                .avatar_url
+                .filter(|url| url.starts_with("https://avatars.githubusercontent.com/")),
             description: r.description,
             language: r.language,
             stars: r.stargazers_count,
@@ -360,13 +366,18 @@ mod tests {
     #[test]
     fn stars_parse() {
         let json = r#"[
-          {"full_name":"BurntSushi/ripgrep","name":"ripgrep","owner":{"login":"BurntSushi"},"description":"recursively search","language":"Rust","stargazers_count":45000,"html_url":"https://github.com/BurntSushi/ripgrep"},
+          {"full_name":"BurntSushi/ripgrep","name":"ripgrep","owner":{"login":"BurntSushi","avatar_url":"https://avatars.githubusercontent.com/u/123"},"description":"recursively search","language":"Rust","stargazers_count":45000,"html_url":"https://github.com/BurntSushi/ripgrep"},
           {"full_name":"x/y","name":"y","owner":{"login":"x"},"stargazers_count":3,"html_url":"https://github.com/x/y"}
         ]"#;
         let v = parse_stars(json).unwrap();
         assert_eq!(v.len(), 2);
         assert_eq!(v[0].owner, "BurntSushi");
         assert_eq!(v[0].name, "ripgrep");
+        assert_eq!(
+            v[0].avatar_url.as_deref(),
+            Some("https://avatars.githubusercontent.com/u/123")
+        );
+        assert_eq!(v[1].avatar_url, None);
         assert_eq!(v[0].language.as_deref(), Some("Rust"));
         assert_eq!(v[0].stars, 45000);
         assert_eq!(v[1].description, None);

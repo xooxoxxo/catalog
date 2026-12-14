@@ -124,19 +124,29 @@ pub fn save_to(path: &Path, cfg: &Config) -> Result<(), String> {
 
 // Do not write a legacy plaintext secret back to disk, even in a backup.
 pub fn edit(change: impl FnOnce(&mut Config) -> Result<(), String>) -> Result<Config, String> {
-    let path = config_path();
-    crate::persist::locked(&path, || {
-        let mut cfg = load_from(&path)?;
+    edit_with(
+        &config_path(),
+        |value| crate::services::set("catalog-nvd", value),
+        change,
+    )
+}
+fn edit_with(
+    path: &Path,
+    migrate: impl FnOnce(&str) -> Result<(), String>,
+    change: impl FnOnce(&mut Config) -> Result<(), String>,
+) -> Result<Config, String> {
+    crate::persist::locked(path, || {
+        let mut cfg = load_from(path)?;
         if !cfg.nvd_api_key.is_empty() {
-            crate::services::set("catalog-nvd", &cfg.nvd_api_key)?;
+            migrate(&cfg.nvd_api_key)?;
             cfg.nvd_api_key.clear();
             cfg.nvd_key_set = true;
-            save_to(&path, &cfg)?;
+            save_to(path, &cfg)?;
         }
         let before = toml::to_string(&cfg).map_err(|e| e.to_string())?;
         change(&mut cfg)?;
         if toml::to_string(&cfg).map_err(|e| e.to_string())? != before {
-            save_to(&path, &cfg)?;
+            save_to(path, &cfg)?;
         }
         Ok(cfg)
     })
@@ -144,6 +154,37 @@ pub fn edit(change: impl FnOnce(&mut Config) -> Result<(), String>) -> Result<Co
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn denied_migration_preserves_the_original_and_a_retry_migrates_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let text = format!(
+            "nvd_api_key = \"fixture\"\n{}",
+            toml::to_string(&defaults()).unwrap()
+        );
+        std::fs::write(&path, &text).unwrap();
+        let denied = edit_with(
+            &path,
+            |_| Err("Keychain unavailable".into()),
+            |_| panic!("must not edit"),
+        );
+        assert!(denied.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        edit_with(
+            &path,
+            |v| {
+                assert_eq!(v, "fixture");
+                Ok(())
+            },
+            |_| Ok(()),
+        )
+        .unwrap();
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("fixture"));
+        assert!(!path.with_extension("bak").exists());
+        let again = edit_with(&path, |_| panic!("must not migrate twice"), |_| Ok(())).unwrap();
+        assert!(again.nvd_key_set);
+        assert!(again.nvd_api_key.is_empty());
+    }
     #[test]
     fn credentials_are_omitted_and_bad_config_fails() {
         let mut cfg = defaults();

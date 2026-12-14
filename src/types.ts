@@ -95,4 +95,4 @@ export interface Dep { executable?: string | null; name: string; present: boolea
 export interface DeviceCode { device_code: string; user_code: string; verification_uri: string; interval: number }
 export interface GithubStatus { connected: boolean; login: string | null; avatar_url: string | null }
 
-export interface Repo { full_name: string; name: string; owner: string; description: string | null; language: string | null; stars: number; html_url: string }
+export interface Repo { avatar_url?: string | null; full_name: string; name: string; owner: string; description: string | null; language: string | null; stars: number; html_url: string }

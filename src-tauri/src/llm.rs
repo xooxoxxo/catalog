@@ -48,7 +48,7 @@ pub fn build_argv(args: &[String], prompt: &str, stdin: bool) -> Vec<String> {
 
 /// Disable MCP for the built-in `claude` provider so a one-shot describe doesn't
 /// spin up the user's integrations (those are what prompt for TCC: Photos/Music/…).
-/// ponytail: claude-only — codex/others rely on the temp-cwd sandbox; add their flags if it bites.
+/// Other providers retain their configured permissions.
 pub fn harden_argv(command: &str, argv: Vec<String>) -> Vec<String> {
     let base = command.rsplit('/').next().unwrap_or(command);
     if base == "claude" && !argv.iter().any(|a| a == "--mcp-config") {
@@ -84,7 +84,9 @@ pub fn run_provider(
     let argv = harden_argv(&p.command, build_argv(&p.args, prompt, p.stdin));
     let mut cmd = Command::new(&bin);
     cmd.args(&argv);
-    cmd.current_dir(std::env::temp_dir()); // ponytail: temp cwd → provider can't load project MCP / enumerate $HOME
+    // Isolate generated files from the app and project. The CLI still runs as the user.
+    let working_dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+    cmd.current_dir(working_dir.path());
     cmd.env("PATH", crate::scanners::dev_path()); // GUI PATH is minimal → claude couldn't find node
     let (status, result) = crate::process::run(cmd, p.stdin.then_some(prompt), 120, cancel)?;
     if !status.success() {
@@ -231,6 +233,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn disposable_cli_transports_input_without_writing_annotations() {
+        let fixture = Provider {
+            command: "/bin/cat".to_owned(),
+            args: vec![],
+            stdin: true,
+            requires_online: false,
+        };
+        let fake = r#"{"description":"Find files","tags":["search"]}"#;
+        let output = run_provider(&fixture, fake, None).unwrap();
+        assert_eq!(parse_suggestion(&output).unwrap().tags, vec!["search"]);
+        let failed = Provider {
+            command: "/usr/bin/false".to_owned(),
+            ..fixture
+        };
+        assert!(run_provider(&failed, fake, None).is_err());
+    }
     #[test]
     fn prompt_includes_metadata_and_demands_json() {
         let p = build_prompt(&item());

@@ -391,3 +391,27 @@ test("an export preview cannot write files or outlive a changed selection", asyn
   await click("None");
   expect(el.textContent).not.toContain("Save snapshot");
 });
+
+test("dialog keyboard traversal includes summaries and skips their closed contents", async () => {
+  await render(
+    <Sheet title="Test" onClose={() => {}}>
+      <details>
+        <summary>More</summary>
+        <button>Hidden</button>
+      </details>
+      <button>Done</button>
+    </Sheet>,
+  );
+  const tab = async (shiftKey = false) =>
+    act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true }));
+    });
+  await tab();
+  expect(document.activeElement?.textContent).toBe("More");
+  await tab();
+  expect(document.activeElement?.textContent).toBe("Done");
+  await tab();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Close");
+  await tab(true);
+  expect(document.activeElement?.textContent).toBe("Done");
+});

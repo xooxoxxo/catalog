@@ -115,7 +115,7 @@ export function SettingsView({
       ) : (
         <div className="field editing">
           <span className="field-label">AI provider for descriptions</span>
-          <select value={active} onChange={(e) => setActive(e.target.value)}>
+          <select aria-label="Active provider" value={active} onChange={(e) => setActive(e.target.value)}>
             {Object.keys(providers)
               .sort()
               .map((k) => (
@@ -126,6 +126,7 @@ export function SettingsView({
           </select>
           <label>Command</label>
           <input
+            aria-label="Provider command"
             value={p.command}
             onChange={(e) => setP({ command: e.target.value })}
             placeholder="e.g. ollama"
@@ -136,6 +137,7 @@ export function SettingsView({
           />
           <label>Arguments</label>
           <textarea
+            aria-label="Provider arguments"
             rows={3}
             value={p.args.join("\n")}
             onChange={(e) =>

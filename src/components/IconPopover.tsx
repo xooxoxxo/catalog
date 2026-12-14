@@ -17,14 +17,14 @@ export function IconPopover({ icon, label, active, badge, children }: {
   return (
     <Popover.Root>
       <Tip label={label}>
-        <Popover.Trigger className="tbtn icon">
+        <Popover.Trigger aria-label={label} className="tbtn icon">
           {icon}
           {badgeNode}
         </Popover.Trigger>
       </Tip>
       <Popover.Portal>
         <Popover.Positioner className="bui-pos" sideOffset={8} align="start">
-          <Popover.Popup className="bui-popup">{children}</Popover.Popup>
+          <Popover.Popup aria-label={label} className="bui-popup">{children}</Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>

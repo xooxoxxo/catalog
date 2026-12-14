@@ -21,6 +21,7 @@ export interface Enrichment {
 }
 
 export interface EnrichedItem {
+  saved?: Enrichment;
   id: string;
   name: string;
   source: string;
@@ -57,7 +58,7 @@ export interface Config {
   providers: Record<string, Provider>;
   github_client_id: string;
   active_theme: string;
-  nvd_api_key: string;
+  nvd_key_set: boolean;
 }
 
 export interface Update {
@@ -89,7 +90,7 @@ export interface SecurityFinding { item_id: string; package: string; version: st
 export interface SecurityProgress { done: number; total: number }
 export interface NvdProgress { done: number; total: number }
 
-export interface Dep { name: string; present: boolean; powers: string; install: string }
+export interface Dep { executable?: string | null; name: string; present: boolean; powers: string; install: string }
 
 export interface DeviceCode { device_code: string; user_code: string; verification_uri: string; interval: number }
 export interface GithubStatus { connected: boolean; login: string | null; avatar_url: string | null }

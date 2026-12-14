@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Plus, UploadSimple, DownloadSimple, PencilSimple, Trash, Copy, Sparkle, CircleNotch } from "@phosphor-icons/react";
-import { BUILTINS, COLOR_TOKENS, TOKEN_LABELS, MAX_CUSTOM_THEMES, blankTheme, slugify, validateTheme, type Theme, type ColorToken } from "../lib/themes";
+import { contrast, BUILTINS, COLOR_TOKENS, TOKEN_LABELS, MAX_CUSTOM_THEMES, blankTheme, slugify, validateTheme, type Theme, type ColorToken } from "../lib/themes";
 import { IconButton } from "./IconButton";
 
 const FONT_UI: { label: string; value: string }[] = [
@@ -125,12 +125,13 @@ export function ThemesView({ themes, activeId, defaults, onSelect, onSave, onDel
           </button>
         </div>
         {genErr && <p className="status" style={{ color: "var(--danger)" }}>{genErr}</p>}
+        <p role="status">Tag contrast · {contrast(editing.colors["text-3"],editing.colors.surface2)?.toFixed(2)??"Unknown"} / 1 · target 4.5 / 1</p>
         <div className="tok-list">
           {COLOR_TOKENS.map((tok) => (
             <div key={tok} className="tok-row">
               <span className="tok-label">{TOKEN_LABELS[tok]}</span>
-              <input type="color" className="tok-color" value={isHex(editing.colors[tok]) ? editing.colors[tok] : "#000000"} onChange={(e) => setTok(tok, e.target.value)} />
-              <input className="tok-hex mono" value={editing.colors[tok]} onChange={(e) => setTok(tok, e.target.value)} autoCorrect="off" spellCheck={false} />
+              <input aria-label={TOKEN_LABELS[tok]} type="color" className="tok-color" value={isHex(editing.colors[tok]) ? editing.colors[tok] : "#000000"} onChange={(e) => setTok(tok, e.target.value)} />
+              <input aria-label={TOKEN_LABELS[tok]+" color value"} className="tok-hex mono" value={editing.colors[tok]} onChange={(e) => setTok(tok, e.target.value)} autoCorrect="off" spellCheck={false} />
             </div>
           ))}
         </div>

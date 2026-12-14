@@ -1,3 +1,4 @@
+import { provider, restorable } from "./provider";
 import type { EnrichedItem } from "../types";
 import { idToken } from "./idToken";
 
@@ -8,9 +9,19 @@ const isKind = (it: EnrichedItem, kind: string) => it.id.startsWith(`${kind}:`);
 
 /** Brewfile for brew/cask/mas (the brew-bundle-restorable kinds). */
 export function buildBrewfile(items: EnrichedItem[], date: string): string {
-  const brews = items.filter((i) => isKind(i, "brew")).map((i) => `brew "${i.name}"`).sort();
-  const casks = items.filter((i) => isKind(i, "cask")).map((i) => `cask "${token(i)}"`).sort();
-  const mas = items.filter((i) => isKind(i, "mas")).map((i) => `mas "${i.name}", id: ${token(i)}`).sort();
+  items = items.filter(restorable);
+  const brews = items
+    .filter((i) => isKind(i, "brew"))
+    .map((i) => `brew "${i.name}"`)
+    .sort();
+  const casks = items
+    .filter((i) => isKind(i, "cask"))
+    .map((i) => `cask "${token(i)}"`)
+    .sort();
+  const mas = items
+    .filter((i) => isKind(i, "mas"))
+    .map((i) => `mas "${i.name.replace(/["\\#\r\n]/g, " ")}", id: ${token(i)}`)
+    .sort();
   const lines = [`# catalog export — ${date}`];
   for (const group of [brews, casks, mas]) {
     if (group.length) lines.push("", ...group);
@@ -20,7 +31,12 @@ export function buildBrewfile(items: EnrichedItem[], date: string): string {
 
 /** Runnable restore script: brew bundle + the scriptable language managers. */
 export function buildRestoreScript(items: EnrichedItem[], date: string): string {
-  const names = (src: string) => items.filter((i) => i.source === src).map((i) => i.name).sort();
+  items = items.filter(restorable);
+  const names = (src: string) =>
+    items
+      .filter((i) => provider(i) === src)
+      .map((i) => i.name)
+      .sort();
   const lines = ["#!/usr/bin/env bash", "set -euo pipefail", `# catalog restore — ${date}`, ""];
   if (items.some((i) => isKind(i, "brew") || isKind(i, "cask") || isKind(i, "mas"))) {
     lines.push(`brew bundle --file "$(dirname "$0")/Brewfile"`);
@@ -34,7 +50,12 @@ export function buildRestoreScript(items: EnrichedItem[], date: string): string 
   return lines.join("\n") + "\n";
 }
 
-interface Section { src: string; label: string; install?: (names: string[]) => string; manual?: string }
+interface Section {
+  src: string;
+  label: string;
+  install?: (names: string[]) => string;
+  manual?: string;
+}
 const SECTIONS: Section[] = [
   { src: "brew", label: "Homebrew formulae", install: () => "brew bundle --file Brewfile" },
   { src: "cask", label: "Homebrew casks", install: () => "brew bundle --file Brewfile" },
@@ -43,6 +64,7 @@ const SECTIONS: Section[] = [
   { src: "cargo", label: "cargo", install: (n) => `cargo install ${n.join(" ")}` },
   { src: "uv", label: "uv tools", install: (n) => n.map((x) => `uv tool install ${x}`).join("\n") },
   { src: "pipx", label: "pipx", install: (n) => n.map((x) => `pipx install ${x}`).join("\n") },
+  { src: "bun", label: "Bun globals", manual: "Review and install with Bun" },
   { src: "go", label: "Go binaries", manual: "needs the module path to reinstall" },
   { src: "app", label: "Applications", manual: "cask or App Store; not script-restorable" },
   { src: "orphan", label: "Orphan binaries", manual: "loose binaries; no package manager" },
@@ -51,8 +73,16 @@ const SECTIONS: Section[] = [
 /** Human-readable markdown report covering every selected item. */
 export function buildReport(items: EnrichedItem[], date: string, total: number): string {
   const out: string[] = [`# catalog export — ${date}`, "", `Selected ${items.length} of ${total} items.`];
+  out.push("Restore commands use current releases. Check versions before running.");
+  const others = items.filter(
+    (i) =>
+      !SECTIONS.some((s) => s.src === provider(i)) ||
+      (!restorable(i) && !SECTIONS.find((s) => s.src === provider(i))?.manual),
+  );
+  if (others.length)
+    out.push("", "## Other items — manual", ...others.map((i) => "- " + i.display_name + " · " + provider(i)));
   for (const s of SECTIONS) {
-    const group = items.filter((i) => i.source === s.src);
+    const group = items.filter((i) => provider(i) === s.src && !others.includes(i));
     if (!group.length) continue;
     out.push("", `## ${s.label} (${group.length})${s.manual ? " — manual" : ""}`);
     for (const it of [...group].sort((a, b) => a.display_name.localeCompare(b.display_name))) {
@@ -69,13 +99,27 @@ export function buildReport(items: EnrichedItem[], date: string, total: number):
 
 /** CycloneDX 1.5 SBOM of the given items. `timestamp` = ISO string (caller passes it). */
 export function buildSbom(items: EnrichedItem[], timestamp: string): string {
-  const PURL: Record<string, string> = { npm: "npm", bun: "npm", cargo: "cargo", pipx: "pypi", uv: "pypi", go: "golang" };
+  const PURL: Record<string, string> = {
+    npm: "npm",
+    bun: "npm",
+    cargo: "cargo",
+    pipx: "pypi",
+    uv: "pypi",
+    go: "golang",
+  };
   const LIB = ["npm", "bun", "cargo", "pipx", "uv", "go"];
   const components = items.map((it) => {
     const c: Record<string, unknown> = { type: LIB.includes(it.source) ? "library" : "application", name: it.name };
     if (it.version) c.version = it.version;
     const eco = PURL[it.source];
-    if (eco && it.version) c.purl = `pkg:${eco}/${it.name}@${it.version}`;
+    if (eco && it.version && it.source !== "go")
+      c.purl =
+        "pkg:" +
+        eco +
+        "/" +
+        it.name.split("/").map(encodeURIComponent).join("/") +
+        "@" +
+        encodeURIComponent(it.version);
     return c;
   });
   const bom = {

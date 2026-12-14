@@ -8,3 +8,15 @@
 @import "./styles/toolbar.css"; /* toolbar, buttons, segmented groups, icon badges */
 @import "./styles/overlays.css"; /* command palette, popovers, sheets, skeletons, empty state */
 @import "./styles/panels.css"; /* disk, export, security, deps, settings, github, themes, describe, stars, readme */
+
+.coverage {display:grid;gap:6px;border:1px solid var(--line2);border-radius:var(--radius);background:var(--surface2);padding:12px 14px;margin:12px 0;color:var(--text);font-size:13px;overflow-wrap:anywhere}
+.coverage progress {width:100%;accent-color:var(--accent);height:7px}
+.coverage[data-state=failed] b,.coverage[data-state=partial] b {color:var(--danger)}
+.coverage pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.coverage summary{cursor:pointer}
+
+:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.sheet:focus, .palette:focus {outline:none}
+.coverage .copy-btn {opacity:1}
+.coverage button {justify-self:start}
+.coverage label {font-size:13px;text-transform:none;letter-spacing:normal;color:var(--text)}

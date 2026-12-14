@@ -36,10 +36,10 @@ const GEIST_MONO = "'Geist Mono Variable', ui-monospace, SFMono-Regular, monospa
 export function blankTheme(base: "light" | "dark"): Theme {
   const colors: Record<ColorToken, string> = base === "light"
     ? { bg: "#ffffff", surface: "#ffffff", surface2: "#f4f4f4", line: "#e8e8e8", line2: "#dddddd",
-        text: "#1b1b1f", "text-2": "#55555c", "text-3": "#9a9aa0",
+        text: "#1b1b1f", "text-2": "#55555c", "text-3": "#686861",
         accent: "#7a7a82", "accent-fg": "#ffffff", update: "#1c7d4d", orphan: "#b8772a", danger: "#c2415a" }
     : { bg: "#141416", surface: "#19191c", surface2: "#1e1e22", line: "rgba(255,255,255,.06)", line2: "rgba(255,255,255,.09)",
-        text: "#f4f4f6", "text-2": "#b0b0b8", "text-3": "#73737d",
+        text: "#f4f4f6", "text-2": "#b0b0b8", "text-3": "#91919c",
         accent: "#8a8a92", "accent-fg": "#141416", update: "#7fae5a", orphan: "#d39b4a", danger: "#f38ba8" };
   return { id: "new", name: "New theme", base, radius: DEFAULT_RADIUS, fonts: { ui: GEIST, mono: GEIST_MONO }, colors };
 }
@@ -47,11 +47,11 @@ export function blankTheme(base: "light" | "dark"): Theme {
 export const BUILTINS: Theme[] = [
   { id: "paper", name: "Paper", base: "light", radius: DEFAULT_RADIUS, fonts: { ui: GEIST, mono: GEIST_MONO },
     colors: { bg: "#fafaf8", surface: "#ffffff", surface2: "#f3f3f0", line: "#ececea", line2: "#e3e3df",
-      text: "#1b1b1f", "text-2": "#55555c", "text-3": "#a0a09a",
+      text: "#1b1b1f", "text-2": "#55555c", "text-3": "#686861",
       accent: "#b23a64", "accent-fg": "#ffffff", update: "#1c7d4d", orphan: "#b8772a", danger: "#c2415a" } },
   { id: "noir", name: "Noir", base: "dark", radius: DEFAULT_RADIUS, fonts: { ui: GEIST, mono: GEIST_MONO },
     colors: { bg: "#101012", surface: "#16161a", surface2: "#1a1a1e", line: "rgba(255,255,255,.06)", line2: "rgba(255,255,255,.09)",
-      text: "#f4f4f6", "text-2": "#b0b0b8", "text-3": "#73737d",
+      text: "#f4f4f6", "text-2": "#b0b0b8", "text-3": "#91919c",
       accent: "#c4f042", "accent-fg": "#101012", update: "#cdef6e", orphan: "#d39b4a", danger: "#f38ba8" } },
 ];
 
@@ -108,4 +108,13 @@ export function validateTheme(raw: unknown): { ok: true; theme: Theme } | { ok: 
   const id = typeof o.id === "string" && o.id.trim() ? slugify(o.id as string) : slugify(name);
   const radius = typeof o.radius === "number" && o.radius >= 0 ? Math.min(24, o.radius) : DEFAULT_RADIUS;
   return { ok: true, theme: { id, name, base: o.base, colors, fonts: { ui, mono }, radius } };
+}
+
+export function contrast(a:string,b:string){
+ const brightness=(hex:string)=>{
+   const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+   return 0.2126*rgb[0]+0.7152*rgb[1]+0.0722*rgb[2];
+ };
+ if(![a,b].every(v=>/^#[0-9a-f]{6}$/i.test(v)))return null;
+ const x=brightness(a),y=brightness(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);
 }

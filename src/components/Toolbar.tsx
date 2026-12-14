@@ -43,7 +43,7 @@ export function Toolbar({
     <div className="toolbar">
       <div className="search">
         <MagnifyingGlass size={16} weight="bold" />
-        <input ref={inputRef} value={q} onChange={(e) => onQ(e.target.value)} placeholder="search installed tools…"
+        <input aria-label="Search catalog" ref={inputRef} value={q} onChange={(e) => onQ(e.target.value)} placeholder="search installed tools…"
           autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} />
         <span className="count">{status}</span>
       </div>
@@ -58,9 +58,9 @@ export function Toolbar({
           <span className="pop-cap">Group by</span>
           <div className="pop-list">
             {GROUP_OPTS.map((o) => (
-              <div key={o.v} className={`opt ${groupBy === o.v ? "sel" : ""}`} onClick={() => onGroupBy(o.v)}>
+              <button type="button" aria-pressed={groupBy===o.v} key={o.v} className={`opt ${groupBy === o.v ? "sel" : ""}`} onClick={() => onGroupBy(o.v)}>
                 <span className="cb" />{o.label}
-              </div>
+              </button>
             ))}
           </div>
         </IconPopover>
@@ -99,7 +99,7 @@ export function Toolbar({
           {updatesCount > 0 && <span className="icon-badge num mono">{updatesCount}</span>}
         </IconButton>
         <IconButton label="Disk usage" onClick={onDisk}><HardDrive size={16} /></IconButton>
-        <IconButton label={securityDisabled ? "Needs npm/cargo/uv/pipx + internet" : securityAlert ? "Vulnerabilities found — review" : "Security scan"}
+        <IconButton label={securityDisabled ? "Needs a supported package manager" : securityAlert ? "Vulnerabilities found — review" : "Security scan"}
           onClick={onSecurity} disabled={securityDisabled} className={securityAlert ? "alert" : ""}>
           <ShieldWarning size={16} weight={securityAlert ? "fill" : "regular"} />
         </IconButton>

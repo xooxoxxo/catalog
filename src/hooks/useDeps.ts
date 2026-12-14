@@ -1,36 +1,43 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { missingKey } from "../lib/deps";
 import type { Dep } from "../types";
 
-/**
- * External-dependency check. Auto-opens the dependency sheet on launch when
- * something required is missing (unless the user dismissed that exact set).
- */
+/** Optional managers limit coverage. Missing tools must never block browsing. */
 export function useDeps() {
+  const [depsError, setDepsError] = useState("");
+  const request = useRef(0);
   const [deps, setDeps] = useState<Dep[]>([]);
   const [showDeps, setShowDeps] = useState(false);
   const [depsChecked, setDepsChecked] = useState(false);
   const [depsOnlyMissing, setDepsOnlyMissing] = useState(false);
 
-  useEffect(() => {
-    invoke<Dep[]>("check_deps")
-      .then((d) => {
-        setDeps(d);
-        const key = missingKey(d);
-        if (key && key !== localStorage.getItem("catalog-deps-dismissed")) {
-          setDepsOnlyMissing(false);
-          setShowDeps(true);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setDepsChecked(true));
+  const reloadDeps = useCallback(async () => {
+    const id = ++request.current;
+    try {
+      const result = await invoke<Dep[]>("check_deps");
+      if (request.current === id) {
+        setDeps(result);
+        setDepsError("");
+      }
+    } catch (e) {
+      if (request.current === id) setDepsError(String(e));
+    } finally {
+      if (request.current === id) setDepsChecked(true);
+    }
   }, []);
-
-  const dismissDeps = () => {
-    setShowDeps(false);
-    localStorage.setItem("catalog-deps-dismissed", missingKey(deps));
+  useEffect(() => {
+    void reloadDeps();
+  }, [reloadDeps]);
+  const dismissDeps = () => setShowDeps(false);
+  return {
+    deps,
+    depsError,
+    reloadDeps,
+    showDeps,
+    setShowDeps,
+    depsChecked,
+    depsOnlyMissing,
+    setDepsOnlyMissing,
+    dismissDeps,
   };
-
-  return { deps, showDeps, setShowDeps, depsChecked, depsOnlyMissing, setDepsOnlyMissing, dismissDeps };
 }

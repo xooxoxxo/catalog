@@ -9,19 +9,19 @@ export function ReadmeView({ repo }: { repo: Repo }) {
   const [err, setErr] = useState(false);
 
   useEffect(() => {
-    setMd(null); setErr(false);
-    invoke<string>("gh_readme", { owner: repo.owner, repo: repo.name }).then(setMd).catch(() => setErr(true));
+    let active=true;setMd(null); setErr(false);
+    invoke<string>("gh_readme", { owner: repo.owner, repo: repo.name }).then(data=>{if(active)setMd(data)}).catch(()=>{if(active)setErr(true)});return ()=>{active=false};
   }, [repo.full_name]);
 
   const open = (url?: string) => { if (url) invoke("open_url", { url }).catch(() => {}); };
 
-  if (err) return <p className="status">No README found for this repo.</p>;
+  if (err) return <p className="status">Could not load this README. Check your connection or open the repository.</p>;
   if (md === null) return <p className="status">Loading README…</p>;
   return (
     <div className="readme-md">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        components={{ a: ({ href, children }) => <a href={href} onClick={(e) => { e.preventDefault(); open(href); }}>{children}</a> }}
+        components={{ img:({alt})=><span>{alt}</span>,a: ({ href, children }) => <a href={href} onClick={(e) => { e.preventDefault(); open(href); }}>{children}</a> }}
       >{md}</ReactMarkdown>
     </div>
   );

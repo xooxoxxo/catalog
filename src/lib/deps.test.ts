@@ -22,7 +22,7 @@ describe("deps helpers", () => {
 
   it("securityDisabled when offline or no OSV manager", () => {
     expect(securityDisabled(new Set(["npm"]), false)).toBe(true);   // offline
-    expect(securityDisabled(new Set(["brew", "go"]), true)).toBe(true); // no osv tool
+    expect(securityDisabled(new Set(["brew", "go"]), true)).toBe(false); // Homebrew has its own check
     expect(securityDisabled(new Set(["cargo"]), true)).toBe(false);
     expect(securityDisabled(new Set(["npm"]), true)).toBe(false);
   });

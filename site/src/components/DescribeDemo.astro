@@ -4,7 +4,7 @@
 const highlights = [
   { label: "Bring your own provider.", desc: "The claude or codex CLIs, a local ollama model, or any custom command." },
   { label: "No keys baked in.", desc: "You decide which model sees your list; ollama keeps it fully offline." },
-  { label: "Metadata only.", desc: "Prompts use name, version, source and path. catalog never runs your binaries." },
+  { label: "Metadata only.", desc: "Prompts use name, version and source. catalog never runs your binaries." },
   { label: "Batch describe.", desc: "Enrich one tool or your entire catalog in a single pass." },
 ];
 ---
@@ -13,8 +13,7 @@ const highlights = [
     <div class="container feat-grid">
       <div class="feat-copy">
         <h2>Know what each one does.</h2>
-        <p class="lede">Point catalog at your own LLM and it writes a plain-English description, aliases
-          and tags for every tool, one at a time or the whole catalog at once.</p>
+        <p class="lede">Point catalog at your own LLM and review suggested descriptions and tags before saving them, one tool at a time or in a batch.</p>
         <ul class="feat-list">
           {highlights.map((h) => (
             <li><span class="feat-dot" aria-hidden="true"></span><span><b>{h.label}</b> {h.desc}</span></li>

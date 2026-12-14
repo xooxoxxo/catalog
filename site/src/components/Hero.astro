@@ -2,7 +2,7 @@
 import AppWindow from "./AppWindow.astro";
 import StarCount from "./StarCount.astro";
 import OwlMark from "./OwlMark.astro";
-import { RELEASES_LATEST_URL } from "../config";
+import { INSTALL, INSTALL_URL } from "../config";
 interface Props { stars: number; }
 const { stars } = Astro.props;
 ---
@@ -17,7 +17,7 @@ const { stars } = Astro.props;
       <p class="lede">Catalog indexes everything on your machine across every package manager,
         then tells you what it does, what's out of date, and what's quietly vulnerable.</p>
       <div class="hero-cta">
-        <a class="btn btn-primary" href={RELEASES_LATEST_URL} target="_blank" rel="noopener">Download for macOS</a>
+        <a class="btn btn-primary" href={INSTALL_URL} target="_blank" rel="noopener">{INSTALL.label}</a>
         <StarCount count={stars} />
       </div>
     </div>

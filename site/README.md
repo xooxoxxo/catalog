@@ -1,16 +1,16 @@
 # getcatalog.app
 
-Astro landing page for tooldex. Deployed to GitHub Pages on push to `main`
+Astro landing page for Catalog. Deployed to GitHub Pages on push to `main`
 (see `.github/workflows/deploy-site.yml`).
 
 ## Local
 
 ```bash
 cd site
-npm install
+npm ci
 npm run dev      # local preview
 npm run build    # static output in dist/
-npm test         # star-count logic tests
+npm test         # install, FAQ and star-count tests
 ```
 
 ## One-time setup
@@ -27,12 +27,14 @@ npm test         # star-count logic tests
 3. **Analytics (optional but recommended):** create a Cloudflare Web Analytics site,
    copy its token, and add a repo **variable** `PUBLIC_CF_ANALYTICS_TOKEN` (Settings →
    Secrets and variables → Actions → Variables). The beacon is omitted when unset.
-4. **Star count / releases:** `src/config.ts` holds `REPO_OWNER`/`REPO_NAME`. The build
-   uses the Action's `GITHUB_TOKEN` to avoid API rate limits; the Download button points
-   at `releases/latest` (resolves to the repo until a release is cut).
+4. **Star count and installation.** Set the repository owner and name in `src/config.ts`.
+   The build uses the workflow's `GITHUB_TOKEN` to fetch the star count.
 
-## Before launch (TODO)
+## Offering a Mac download
 
-- Add a designed **1200×630 `og.png`** to `site/public/` (the `og:image` tag already points at it).
-- Cut a macOS release so the Download button resolves to a `.dmg`.
-- Confirm `REPO_OWNER`/`REPO_NAME` in `src/config.ts` match the final repo.
+The four installation links point to the source build instructions in the repository.
+GitHub can return HTTP 200 for an empty releases page. Before changing the links
+and the structured data to offer a download, verify that a signed Mac installer
+is available to a signed-out visitor and opens on a clean Mac.
+
+After approved publication, set the Pages repository variables PUBLIC_CATALOG_VERIFIED_DMG and CATALOG_DMG_SHA256 to the signed release asset and its digest. The Pages build independently downloads and verifies the exact asset before enabling the four download links. If verification fails or either value is missing, it builds the source-install version. Clear the variables and redeploy to return to source instructions.

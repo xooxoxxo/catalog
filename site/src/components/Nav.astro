@@ -1,6 +1,6 @@
 ---
 import OwlMark from "./OwlMark.astro";
-import { REPO_URL, RELEASES_LATEST_URL } from "../config";
+import { REPO_URL, INSTALL, INSTALL_URL } from "../config";
 ---
 <header class="nav" data-nav>
   <a class="nav-mark" href="/" aria-label="Catalog home">
@@ -9,7 +9,7 @@ import { REPO_URL, RELEASES_LATEST_URL } from "../config";
   </a>
   <nav class="nav-actions">
     <a class="nav-link" href={REPO_URL} target="_blank" rel="noopener">GitHub</a>
-    <a class="btn btn-primary nav-dl" href={RELEASES_LATEST_URL} target="_blank" rel="noopener">Download</a>
+    <a class="btn btn-primary nav-dl" href={INSTALL_URL} target="_blank" rel="noopener">{INSTALL.nav}</a>
   </nav>
 </header>
 <style>

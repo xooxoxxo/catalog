@@ -22,11 +22,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Verify the public artifact or keep source installation
+        env:
+          ASSET: ${{ vars.PUBLIC_CATALOG_VERIFIED_DMG }}
+          DIGEST: ${{ vars.CATALOG_DMG_SHA256 }}
+        run: |
+          if [[ "$ASSET" =~ ^https://github\.com/xooxoxxo/catalog/releases/download/v[0-9]+\.[0-9]+\.[0-9]+/[a-zA-Z0-9%._+-]+\.dmg$ && "$DIGEST" =~ ^[a-f0-9]{64}$ ]] &&
+             curl -fLsS --max-time 120 --proto '=https' "$ASSET" -o "$RUNNER_TEMP/catalog.dmg" &&
+             echo "$DIGEST  $RUNNER_TEMP/catalog.dmg" | sha256sum -c; then
+            echo "PUBLIC_CATALOG_VERIFIED_DMG=$ASSET" >> "$GITHUB_ENV"
+          fi
       - name: Build with Astro
         uses: withastro/action@v6
         with:
           path: ./site
-          node-version: 22
+          node-version: 24
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PUBLIC_CF_ANALYTICS_TOKEN: ${{ vars.PUBLIC_CF_ANALYTICS_TOKEN }}

@@ -12,7 +12,7 @@ export function IconButton({ label, onClick, disabled, className = "", children 
 }) {
   return (
     <Tip label={label}>
-      <button className={`tbtn icon ${className}`} onClick={onClick} disabled={disabled}>{children}</button>
+      <button aria-label={label} className={`tbtn icon ${className}`} onClick={onClick} disabled={disabled}>{children}</button>
     </Tip>
   );
 }

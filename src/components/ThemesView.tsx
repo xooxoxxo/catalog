@@ -2,7 +2,7 @@ import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { Plus, UploadSimple, DownloadSimple, PencilSimple, Trash, Copy, Sparkle, CircleNotch } from "@phosphor-icons/react";
-import { BUILTINS, COLOR_TOKENS, TOKEN_LABELS, MAX_CUSTOM_THEMES, blankTheme, slugify, validateTheme, type Theme, type ColorToken } from "../lib/themes";
+import { contrast, BUILTINS, COLOR_TOKENS, TOKEN_LABELS, MAX_CUSTOM_THEMES, blankTheme, slugify, validateTheme, type Theme, type ColorToken } from "../lib/themes";
 import { IconButton } from "./IconButton";
 
 const FONT_UI: { label: string; value: string }[] = [
@@ -20,10 +20,10 @@ const FONT_MONO: { label: string; value: string }[] = [
 ];
 const isHex = (v: string) => /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v.trim());
 
-function FontSelect({ value, options, onChange }: { value: string; options: { label: string; value: string }[]; onChange: (v: string) => void }) {
+function FontSelect({ label,value, options, onChange }: { label:string;value: string; options: { label: string; value: string }[]; onChange: (v: string) => void }) {
   const known = options.some((o) => o.value === value);
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
       {!known && <option value={value}>Custom</option>}
       {options.map((o) => <option key={o.label} value={o.value}>{o.label}</option>)}
     </select>
@@ -105,7 +105,7 @@ export function ThemesView({ themes, activeId, defaults, onSelect, onSave, onDel
     return (
       <div className="theme-editor">
         <label>Name</label>
-        <input value={editing.name} onChange={(e) => setEditing((x) => x ? { ...x, name: e.target.value } : x)} autoCorrect="off" spellCheck={false} />
+        <input aria-label="Theme name" value={editing.name} onChange={(e) => setEditing((x) => x ? { ...x, name: e.target.value } : x)} autoCorrect="off" spellCheck={false} />
         <label>Mode</label>
         <div className="seg">
           {(["light", "dark"] as const).map((b) => (
@@ -117,7 +117,7 @@ export function ThemesView({ themes, activeId, defaults, onSelect, onSave, onDel
         </div>
         <label>Generate from a vibe</label>
         <div className="theme-gen">
-          <input value={vibe} onChange={(e) => setVibe(e.target.value)} placeholder="e.g. warm terminal green, faded blueprint…"
+          <input aria-label="Palette description" value={vibe} onChange={(e) => setVibe(e.target.value)} placeholder="e.g. warm terminal green, faded blueprint…"
             disabled={genBusy} autoCorrect="off" spellCheck={false} />
           <button className="primary" onClick={generate} disabled={genBusy || !describeEnabled || !vibe.trim()}
             title={describeEnabled ? "Generate a palette with AI" : describeReason}>
@@ -125,21 +125,22 @@ export function ThemesView({ themes, activeId, defaults, onSelect, onSave, onDel
           </button>
         </div>
         {genErr && <p className="status" style={{ color: "var(--danger)" }}>{genErr}</p>}
+        <p role="status">Tag contrast · {contrast(editing.colors["text-3"],editing.colors.surface2)?.toFixed(2)??"Unknown"} / 1 · target 4.5 / 1</p>
         <div className="tok-list">
           {COLOR_TOKENS.map((tok) => (
             <div key={tok} className="tok-row">
               <span className="tok-label">{TOKEN_LABELS[tok]}</span>
-              <input type="color" className="tok-color" value={isHex(editing.colors[tok]) ? editing.colors[tok] : "#000000"} onChange={(e) => setTok(tok, e.target.value)} />
-              <input className="tok-hex mono" value={editing.colors[tok]} onChange={(e) => setTok(tok, e.target.value)} autoCorrect="off" spellCheck={false} />
+              <input aria-label={TOKEN_LABELS[tok]} type="color" className="tok-color" value={isHex(editing.colors[tok]) ? editing.colors[tok] : "#000000"} onChange={(e) => setTok(tok, e.target.value)} />
+              <input aria-label={TOKEN_LABELS[tok]+" color value"} className="tok-hex mono" value={editing.colors[tok]} onChange={(e) => setTok(tok, e.target.value)} autoCorrect="off" spellCheck={false} />
             </div>
           ))}
         </div>
         <label>UI font</label>
-        <FontSelect value={editing.fonts.ui} options={FONT_UI} onChange={(v) => setFont("ui", v)} />
+        <FontSelect label="UI font" value={editing.fonts.ui} options={FONT_UI} onChange={(v) => setFont("ui", v)} />
         <label>Mono font</label>
-        <FontSelect value={editing.fonts.mono} options={FONT_MONO} onChange={(v) => setFont("mono", v)} />
+        <FontSelect label="Mono font" value={editing.fonts.mono} options={FONT_MONO} onChange={(v) => setFont("mono", v)} />
         <label>Roundness <span className="mono" style={{ color: "var(--text-3)" }}>{editing.radius}px</span></label>
-        <input type="range" min={0} max={20} step={1} value={editing.radius} onChange={(e) => setRadius(Number(e.target.value))} />
+        <input aria-label="Roundness" type="range" min={0} max={20} step={1} value={editing.radius} onChange={(e) => setRadius(Number(e.target.value))} />
         <div className="actions">
           <button className="primary" onClick={commit} disabled={!editing.name.trim()}>Save theme</button>
           <button className="ghost" onClick={cancel}>Cancel</button>

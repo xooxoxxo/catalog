@@ -2,6 +2,16 @@ use crate::item::Item;
 use serde::Serialize;
 use std::collections::HashSet;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+fn read(bin: &str, args: &[&str], cancel: &AtomicBool) -> Option<String> {
+    if cancel.load(Ordering::Acquire) {
+        return None;
+    }
+    let mut command = Command::new(bin);
+    command.args(args).env("HOMEBREW_NO_AUTO_UPDATE", "1");
+    let (status, result) = crate::process::run(command, None, 30, Some(cancel)).ok()?;
+    status.success().then_some(result)
+}
 
 #[derive(Debug, Clone, Serialize)]
 pub struct DiskInfo {
@@ -68,7 +78,7 @@ pub fn decide_removable(
     match source {
         "brew" | "cask" if unneeded_dep => (
             true,
-            Some("installed as a dependency; nothing needs it now".into()),
+            Some("installed as a dependency and listed by brew leaves".into()),
         ),
         "app" | "mas" => {
             if let (Some((uy, um)), Some(sz)) = (used_ym, size_bytes) {
@@ -83,15 +93,11 @@ pub fn decide_removable(
     }
 }
 
-fn du_bytes(path: &str) -> Option<u64> {
+fn du_bytes(path: &str, cancel: &AtomicBool) -> Option<u64> {
     if !std::path::Path::new(path).exists() {
         return None;
     }
-    let out = Command::new("du").args(["-sk", path]).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    parse_du_kb(&String::from_utf8_lossy(&out.stdout))
+    parse_du_kb(&read("/usr/bin/du", &["-sk", path], cancel)?)
 }
 
 fn file_bytes(path: &str) -> Option<u64> {
@@ -99,17 +105,13 @@ fn file_bytes(path: &str) -> Option<u64> {
 }
 
 /// Best-effort size for one item, by source.
-pub fn item_size(item: &Item) -> Option<u64> {
+fn item_size(item: &Item, prefix: Option<&str>, cancel: &AtomicBool) -> Option<u64> {
     let token = item.id.split_once(':').map(|(_, t)| t).unwrap_or(&item.id);
-    match item.source.as_str() {
-        "brew" => du_bytes(&format!(
-            "{}/Cellar/{}",
-            crate::sys::brew_prefix(),
-            item.name
-        )),
-        "cask" => du_bytes(&format!("{}/Caskroom/{}", crate::sys::brew_prefix(), token)),
+    match item.provider() {
+        "brew" => du_bytes(&format!("{}/Cellar/{}", prefix?, item.name), cancel),
+        "cask" => du_bytes(&format!("{}/Caskroom/{}", prefix?, token), cancel),
         "app" | "mas" => match item.exec_path.as_deref() {
-            Some(p) if p.ends_with(".app") => du_bytes(p),
+            Some(p) if p.ends_with(".app") => du_bytes(p, cancel),
             _ => None,
         },
         // orphan/go/npm/cargo/… : best-effort single-file stat when we know the path.
@@ -117,12 +119,12 @@ pub fn item_size(item: &Item) -> Option<u64> {
     }
 }
 
-fn mdls_last_used(app_path: &str) -> Option<(i32, u32)> {
-    let out = Command::new("mdls")
-        .args(["-name", "kMDItemLastUsedDate", "-raw", app_path])
-        .output()
-        .ok()?;
-    parse_mdls_ym(&String::from_utf8_lossy(&out.stdout))
+fn mdls_last_used(path: &str, cancel: &AtomicBool) -> Option<(i32, u32)> {
+    parse_mdls_ym(&read(
+        "/usr/bin/mdls",
+        &["-name", "kMDItemLastUsedDate", "-raw", path],
+        cancel,
+    )?)
 }
 
 fn now_ym() -> (i32, u32) {
@@ -140,25 +142,35 @@ fn now_ym() -> (i32, u32) {
     (1970, 1)
 }
 
-fn brew_leaves() -> HashSet<String> {
-    let bin = crate::sys::brew_bin();
-    match Command::new(bin).args(["leaves"]).output() {
-        Ok(o) if o.status.success() => parse_leaves(&String::from_utf8_lossy(&o.stdout)),
-        _ => HashSet::new(),
-    }
-}
-
-/// Analyze every item: size + safe-to-remove signals. `progress(done, total)`
-/// is called after each item so the UI can show a live counter.
-pub fn analyze<F: Fn(usize, usize)>(items: &[Item], progress: F) -> Vec<DiskInfo> {
-    let leaves = brew_leaves();
+/// Sizes reflect measured paths, not guaranteed reclaimed space.
+pub fn analyze<F: Fn(usize, usize)>(
+    items: &[Item],
+    cancel: &AtomicBool,
+    progress: F,
+) -> Vec<DiskInfo> {
+    let brew = crate::scanners::resolve("brew");
+    let prefix = brew
+        .as_deref()
+        .and_then(|bin| read(bin, &["--prefix"], cancel))
+        .map(|s| s.trim().to_owned())
+        .filter(|p| p.starts_with('/'));
+    let leaves = brew
+        .as_deref()
+        .and_then(|bin| read(bin, &["leaves"], cancel))
+        .map(|s| parse_leaves(&s))
+        .unwrap_or_default();
     let now = now_ym();
     let total = items.len();
     let mut out = Vec::with_capacity(total);
     for (i, item) in items.iter().enumerate() {
-        let size_bytes = item_size(item);
+        if cancel.load(Ordering::Acquire) {
+            break;
+        }
+        let size_bytes = item_size(item, prefix.as_deref(), cancel);
         let used_ym = if matches!(item.source.as_str(), "app" | "mas") {
-            item.exec_path.as_deref().and_then(mdls_last_used)
+            item.exec_path
+                .as_deref()
+                .and_then(|p| mdls_last_used(p, cancel))
         } else {
             None
         };
@@ -166,7 +178,7 @@ pub fn analyze<F: Fn(usize, usize)>(items: &[Item], progress: F) -> Vec<DiskInfo
             && item.installed_on_request == Some(false)
             && leaves.contains(&item.name);
         let (removable, reason) =
-            decide_removable(&item.source, size_bytes, used_ym, now, unneeded_dep);
+            decide_removable(item.provider(), size_bytes, used_ym, now, unneeded_dep);
         out.push(DiskInfo {
             id: item.id.clone(),
             size_bytes,

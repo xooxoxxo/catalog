@@ -158,7 +158,7 @@
 .dsel-bar .chip.on { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); font-weight:600; }
 .dsel-count { margin-left:auto; font-size:12px; color:var(--text-3); white-space:nowrap; }
 .describe-list { flex:1; min-height:0; overflow:auto; display:flex; flex-direction:column; gap:1px; }
-.dsel { display:flex; align-items:center; gap:10px; padding:7px 9px; border-radius:var(--radius); cursor:pointer; font-size:13px; color:var(--text); }
+.dsel { appearance:none; width:100%; background:transparent; text-align:left; font:inherit; border:0; display:flex; align-items:center; gap:10px; padding:7px 9px; border-radius:var(--radius); cursor:pointer; font-size:13px; color:var(--text); }
 .dsel:hover { background:var(--surface); }
 .dsel .cb { width:15px; height:15px; border-radius:4px; border:1.5px solid var(--line2); flex:0 0 auto; }
 .dsel.sel .cb { background:var(--accent); border-color:var(--accent); }

@@ -69,17 +69,16 @@ pub fn scan() -> Result<Vec<Item>, String> {
     let mut items = Vec::new();
     for root in roots.iter().filter(|r| std::path::Path::new(r).is_dir()) {
         // depth 1–2: top-level .app and one level of subfolders (e.g. /Applications/Utilities)
-        for entry in WalkDir::new(root)
-            .min_depth(1)
-            .max_depth(2)
-            .into_iter()
-            .filter_map(|e| e.ok())
-        {
+        for entry in WalkDir::new(root).min_depth(1).max_depth(2).into_iter() {
+            let entry = entry.map_err(|e| e.to_string())?;
             let path = entry.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("app") {
-                if let Some(it) = read_app(path) {
-                    items.push(it);
-                }
+            if path.extension().and_then(|s| s.to_str()) == Some("app")
+                && path
+                    .join("Contents/Info.plist")
+                    .try_exists()
+                    .map_err(|e| e.to_string())?
+            {
+                items.push(read_app(path).ok_or("could not read application metadata")?);
             }
         }
     }

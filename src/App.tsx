@@ -1,12 +1,12 @@
-import { useEffect, useState, useCallback, useRef } from "react";
+import { useEffect, useState, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AnimatePresence, MotionConfig } from "framer-motion";
-import { Toaster } from "sonner";
-import { notify } from "./lib/notify";
+import { Toaster, toast } from "sonner";
+import { SuggestionReview, type Proposed } from "./components/SuggestionReview";
 import type { EnrichedItem, Enrichment, Config, Provider, Suggestion } from "./types";
 import { DependencyView } from "./components/DependencyView";
 import { presentNames, updatesDisabled as updatesDisabledFn, securityDisabled as securityDisabledFn } from "./lib/deps";
-import { filterItems } from "./lib/filter";
+import { createSearch } from "./lib/filter";
 import { partitionItems } from "./lib/partition";
 import { applyFacets, type Facets } from "./lib/facets";
 import { describeButtonState } from "./lib/describeButton";
@@ -29,7 +29,7 @@ import { ExportView } from "./components/ExportView";
 import { Toolbar } from "./components/Toolbar";
 import { SkeletonRows } from "./components/SkeletonRows";
 import { StarsView } from "./components/StarsView";
-import { ReadmeView } from "./components/ReadmeView";
+const ReadmeView = lazy(() => import("./components/ReadmeView").then((m) => ({ default: m.ReadmeView })));
 import { useUpdates } from "./hooks/useUpdates";
 import { useDisk } from "./hooks/useDisk";
 import { useSecurity } from "./hooks/useSecurity";
@@ -50,7 +50,32 @@ function enrichmentOf(it: EnrichedItem): Enrichment {
   };
 }
 
+type Inventory = {
+  smoke?: boolean;
+  items: EnrichedItem[];
+  generation: { revision: number; stale: string[]; observed: number };
+};
+let startup: Promise<Inventory> | undefined;
+function loadInventory() {
+  if (!startup)
+    startup = invoke<Inventory>("query")
+      .then(async (data) => {
+        if (data.items.length || data.generation.revision) return data;
+        await invoke("scan");
+        return invoke<Inventory>("query");
+      })
+      .finally(() => {
+        startup = undefined;
+      });
+  return startup;
+}
+
 export default function App() {
+  const [smoke, setSmoke] = useState(false);
+  const [inventory, setInventory] = useState<Inventory["generation"]>({ revision: 0, stale: [], observed: 0 });
+  const [loadError, setLoadError] = useState("");
+  const [configError, setConfigError] = useState("");
+
   const [items, setItems] = useState<EnrichedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
@@ -64,11 +89,27 @@ export default function App() {
       n.has(key) ? n.delete(key) : n.add(key);
       return n;
     });
-  const [selected, setSelected] = useState<EnrichedItem | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = items.find((i) => i.id === selectedId) ?? null;
+  const setSelected = (it: EnrichedItem | null) => setSelectedId(it?.id ?? null);
   const [status, setStatus] = useState("loading…");
-  const [facets, setFacets] = useState<Facets>({ sources: [], tags: [], needsEnrichmentOnly: false, outdatedOnly: false });
+  const [facets, setFacets] = useState<Facets>({
+    sources: [],
+    tags: [],
+    needsEnrichmentOnly: false,
+    outdatedOnly: false,
+  });
   const [config, setConfig] = useState<Config | null>(null);
-  const [online, setOnline] = useState(false);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
   const [showSettings, setShowSettings] = useState(false);
   const [showDoctor, setShowDoctor] = useState(false);
   const [showUpdates, setShowUpdates] = useState(false);
@@ -80,20 +121,31 @@ export default function App() {
   const [showPalette, setShowPalette] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  const { updates, checkingUpdates, progress, checkUpdates } = useUpdates();
-  const { disk, analyzingDisk, diskProgress, analyzeDisk } = useDisk();
+  const { updates, checkingUpdates, updateCoverage, checkUpdates } = useUpdates(inventory.revision);
+  const { disk, analyzingDisk, diskProgress, analyzeDisk, diskCoverage } = useDisk(inventory.revision);
   const {
     security,
     scanningSecurity,
-    securityScanned,
+    osv,
+    brew,
     securityProgress,
     scanSecurity,
     hbCves,
     hbScanning,
     hbProgress,
     scanHomebrewCves,
-  } = useSecurity({ setStatus });
-  const { deps, showDeps, setShowDeps, depsChecked, depsOnlyMissing, setDepsOnlyMissing, dismissDeps } = useDeps();
+  } = useSecurity(inventory.revision);
+  const {
+    deps,
+    depsError,
+    reloadDeps,
+    showDeps,
+    setShowDeps,
+    depsChecked,
+    depsOnlyMissing,
+    setDepsOnlyMissing,
+    dismissDeps,
+  } = useDeps();
   const {
     ghStatus,
     ghStatusLoaded,
@@ -102,6 +154,7 @@ export default function App() {
     starred,
     starsLoaded,
     starsLoading,
+    starsError,
     loadStars,
     toggleStar,
     readmeRepo,
@@ -121,49 +174,80 @@ export default function App() {
     setShowThemes,
   } = useThemes();
 
-  const refresh = useCallback(async () => {
-    let rows = await invoke<EnrichedItem[]>("query");
-    if (rows.length === 0) {
-      await invoke<number>("scan");
-      rows = await invoke<EnrichedItem[]>("query");
+  const latestRead = useRef(0);
+  const refresh = useCallback(async (initial = false) => {
+    const seq = ++latestRead.current;
+    try {
+      const data = await (initial ? loadInventory() : invoke<Inventory>("query"));
+      if (seq !== latestRead.current) return;
+      setItems(data.items);
+      setInventory(data.generation);
+      setSmoke(!!data.smoke);
+      setSelectedId((id) => (data.items.some((it) => it.id === id) ? id : null));
+      setStatus(data.items.length + " items");
+      setLoadError("");
+    } catch (e) {
+      if (seq === latestRead.current) {
+        setLoadError(String(e));
+        setStatus("inventory unavailable");
+      }
+    } finally {
+      if (seq === latestRead.current) setLoading(false);
     }
-    setItems(rows);
-    setStatus(`${rows.length} items`);
-    setLoading(false);
   }, []);
-
+  const [retryScan, setRetryScan] = useState(false);
   const rescan = useCallback(async () => {
+    setRetryScan(false);
     setScanning(true);
     try {
       await invoke("scan");
-      const rows = await invoke<EnrichedItem[]>("query");
-      setItems(rows);
-      setStatus(`${rows.length} items`);
+      await refresh();
     } catch (e) {
-      setStatus(`error: ${String(e)}`);
+      setLoadError(String(e));
+      setRetryScan(true);
     } finally {
       setScanning(false);
     }
-  }, []);
-
-  useEffect(() => {
-    refresh().catch((e) => setStatus(`error: ${String(e)}`));
   }, [refresh]);
+  useEffect(() => {
+    void refresh(true);
+  }, [refresh]);
+  const loadConfig = useCallback(
+    () =>
+      invoke<Config>("get_config")
+        .then((cfg) => {
+          setConfig(cfg);
+          setConfigError("");
+        })
+        .catch((e) => setConfigError(String(e))),
+    [],
+  );
+  useEffect(() => {
+    void loadConfig();
+  }, [loadConfig]);
 
   useEffect(() => {
-    invoke<Config>("get_config").then(setConfig).catch(() => {});
-    invoke<boolean>("check_online").then(setOnline).catch(() => {});
-  }, []);
-
+    if (smoke && !loading && config && depsChecked && !loadError && document.querySelector(".app .search input")) {
+      const frame = requestAnimationFrame(() => {
+        void invoke("smoke_ready");
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [smoke, loading, config, depsChecked, loadError]);
   // Focus the search field once deps are checked and no splash is up (avoids a cursor blink behind the modal).
   useEffect(() => {
     if (depsChecked && !showDeps) searchRef.current?.focus();
   }, [depsChecked, showDeps]);
 
   const save = useCallback(
-    async (id: string, enr: Enrichment) => {
-      await invoke("save_enrichment", { id, enrichment: enr });
-      await refresh();
+    async (it: EnrichedItem, enr: Enrichment) => {
+      try {
+        await invoke("save_enrichment", { id: it.id, base: it.saved ?? enrichmentOf(it), enrichment: enr });
+        await refresh();
+      } catch (e) {
+        toast.error(String(e));
+        throw e;
+      }
     },
     [refresh],
   );
@@ -175,157 +259,126 @@ export default function App() {
   const saveProvider = async (active: string, providers: Record<string, Provider>) => {
     if (!config) return;
     const cfg = { ...config, active, providers };
-    await invoke("save_config", { config: cfg });
-    setConfig(cfg);
+    await invoke("save_config", { base: config, config: cfg });
+    setConfig((prev) => (prev ? { ...prev, active, providers } : prev));
   };
 
   const saveGithubClientId = async (id: string) => {
     if (!config) return;
     const cfg = { ...config, github_client_id: id };
-    await invoke("save_config", { config: cfg });
-    setConfig(cfg);
+    await invoke("save_config", { base: config, config: cfg });
+    setConfig((prev) => (prev ? { ...prev, github_client_id: id } : prev));
   };
 
   const saveNvdKey = async (key: string) => {
     if (!config) return;
-    const cfg = { ...config, nvd_api_key: key };
-    await invoke("save_config", { config: cfg });
-    setConfig(cfg);
+    await invoke("set_nvd_key", { key });
+    setConfig((prev) => (prev ? { ...prev, nvd_key_set: !!key } : prev));
   };
 
   const toggleFavorite = useCallback(
     (it: EnrichedItem) => {
-      save(it.id, { ...enrichmentOf(it), favorite: !it.favorite });
+      void save(it, { ...(it.saved ?? enrichmentOf(it)), favorite: !it.favorite }).catch(() => {});
     },
     [save],
   );
 
-  // Background describe: fire-and-continue, auto-applies the suggestion to that item
-  // even if the user navigates away. Off the main thread (llm_describe is async).
-  const [describing, setDescribing] = useState<Set<string>>(new Set());
-  // ids the user stopped mid-describe: the in-flight provider call still finishes,
-  // but we ignore its result. (We can't force-kill the spawned CLI from here.)
-  const cancelledItems = useRef<Set<string>>(new Set());
-  const describeItem = useCallback(
-    async (id: string) => {
-      const it = items.find((i) => i.id === id);
-      if (!it) return;
-      cancelledItems.current.delete(id);
-      setDescribing((s) => new Set(s).add(id));
-      try {
-        const sug = await invoke<Suggestion>("llm_describe", { id });
-        if (cancelledItems.current.has(id)) {
-          cancelledItems.current.delete(id);
-          return;
-        }
-        await invoke("save_enrichment", {
-          id,
-          enrichment: { ...enrichmentOf(it), description: sug.description, tags: sug.tags },
-        });
-        const rows = await invoke<EnrichedItem[]>("query");
-        setItems(rows);
-        setSelected((prev) => (prev?.id === id ? rows.find((r) => r.id === id) ?? prev : prev));
-      } catch (e) {
-        setStatus(`describe failed: ${String(e)}`);
-      } finally {
-        setDescribing((s) => {
-          const n = new Set(s);
-          n.delete(id);
-          return n;
-        });
-      }
-    },
-    [items],
-  );
-  const stopItem = useCallback((id: string) => {
-    cancelledItems.current.add(id);
-    setDescribing((s) => {
-      const n = new Set(s);
-      n.delete(id);
-      return n;
-    });
-  }, []);
-
-  // Batch describe: ~12 items per provider call (one prompt → many results), run
-  // sequentially. Far fewer calls than one-per-item. Progress shown in the sheet.
-  const [describingAll, setDescribingAll] = useState(false);
+  const [proposals, setProposals] = useState<Proposed[]>([]);
+  const [request, setRequest] = useState<string[]>([]);
+  const [reviewSummary, setReviewSummary] = useState("");
+  const [describing, setDescribing] = useState(new Set<string>());
   const [describeProgress, setDescribeProgress] = useState<{ done: number; total: number } | null>(null);
-  const describeCancel = useRef(false);
-  const stopDescribeAll = useCallback(() => {
-    describeCancel.current = true;
-  }, []);
-  const describeMany = useCallback(
-    async (ids: string[]) => {
-      if (ids.length === 0) return;
-      const BATCH = 12;
-      describeCancel.current = false;
-      setDescribingAll(true);
-      setDescribeProgress({ done: 0, total: ids.length });
-      let done = 0;
-      let stopped = false;
+  const describingAll = !!describeProgress;
+  const job = useRef<string | null>(null);
+  const stopDescribeAll = () => {
+    const jobId = job.current;
+    job.current = null;
+    if (jobId) void invoke("cancel_job", { jobId }).catch((e) => toast.error(String(e)));
+    setDescribing(new Set());
+    setDescribeProgress(null);
+    setReviewSummary("Cancelled. No pending suggestions were saved.");
+  };
+  const describeItem = (id: string) => {
+    setRequest([id]);
+    setShowDescribe(true);
+  };
+  const stopItem = stopDescribeAll;
+  const describeMany = async (ids: string[]) => {
+    if (job.current || !ids.length) return;
+    const selectedIds = new Set(ids);
+    const planned = items.filter((it) => selectedIds.has(it.id));
+    const pending: Proposed[] = [];
+    setRequest([]);
+    setReviewSummary("");
+    setDescribeProgress({ done: 0, total: planned.length });
+    for (let i = 0; i < planned.length; i += 12) {
+      const chunk = planned.slice(i, i + 12);
+      const jobId = crypto.randomUUID();
+      job.current = jobId;
+      setDescribing(new Set(chunk.map((it) => it.id)));
       try {
-        for (let i = 0; i < ids.length; i += BATCH) {
-          if (describeCancel.current) {
-            stopped = true;
-            break;
-          }
-          const chunk = ids.slice(i, i + BATCH);
-          setDescribing((s) => {
-            const n = new Set(s);
-            chunk.forEach((id) => n.add(id));
-            return n;
-          });
-          try {
-            const map = await invoke<Record<string, Suggestion>>("llm_describe_batch", { ids: chunk });
-            for (const id of chunk) {
-              const sug = map[id];
-              const it = items.find((x) => x.id === id);
-              if (sug && it)
-                await invoke("save_enrichment", {
-                  id,
-                  enrichment: { ...enrichmentOf(it), description: sug.description, tags: sug.tags },
-                });
-            }
-          } catch {
-            /* batch failed — leave its items un-enriched, continue */
-          } finally {
-            setDescribing((s) => {
-              const n = new Set(s);
-              chunk.forEach((id) => n.delete(id));
-              return n;
-            });
-          }
-          done += chunk.length;
-          setDescribeProgress({ done, total: ids.length });
-        }
-        const rows = await invoke<EnrichedItem[]>("query");
-        setItems(rows);
-        notify(stopped ? "Describe stopped" : "Describe complete", `${done} item${done === 1 ? "" : "s"} processed`);
-      } finally {
-        setDescribingAll(false);
-        setDescribeProgress(null);
-        setShowDescribe(false);
+        const results =
+          chunk.length === 1
+            ? { [chunk[0].id]: await invoke<Suggestion>("llm_describe", { jobId, id: chunk[0].id }) }
+            : await invoke<Record<string, Suggestion>>("llm_describe_batch", { jobId, ids: chunk.map((it) => it.id) });
+        if (job.current !== jobId) return;
+        for (const it of chunk) if (results[it.id]) pending.push({ it, suggestion: results[it.id] });
+      } catch (e) {
+        if (job.current === jobId) toast.error(String(e));
       }
-    },
-    [items],
-  );
+      if (job.current !== jobId) return;
+      setDescribeProgress({ done: i + chunk.length, total: planned.length });
+    }
+    job.current = null;
+    setDescribing(new Set());
+    setDescribeProgress(null);
+    setReviewSummary(
+      pending.length + " ready for review · " + (planned.length - pending.length) + " failed or missing · 0 saved",
+    );
+    setProposals(pending);
+    setShowDescribe(true);
+  };
+  const applyProposals = async (changes: Proposed[]) => {
+    const failed: Proposed[] = [];
+    let saved = 0;
+    for (const { it, suggestion } of changes) {
+      const base = it.saved ?? enrichmentOf(it);
+      try {
+        if (!items.some((x) => x.id === it.id && x.version === it.version)) throw Error("Inventory changed");
+        await invoke("save_enrichment", {
+          id: it.id,
+          base,
+          enrichment: { ...base, ...suggestion, llm_confirmed: true },
+        });
+        saved++;
+      } catch {
+        failed.push({ it, suggestion });
+      }
+    }
+    await refresh();
+    setProposals(failed);
+    setReviewSummary(
+      saved +
+        " saved · " +
+        failed.length +
+        " conflicts or errors · " +
+        (proposals.length - changes.length) +
+        " skipped",
+    );
+  };
 
-  const outdatedIds = new Set(Object.keys(updates));
+  const outdatedIds = useMemo(() => new Set(Object.keys(updates)), [updates]);
   const securityAlert = Object.values(security).some((f) => f.vulns.length > 0);
   const present = presentNames(deps);
   const updatesGated = updatesDisabledFn(present);
-  const securityGated = securityDisabledFn(present, online);
-  const faceted = applyFacets(items, facets, outdatedIds);
-  const filtered = filterItems(faceted, q);
+  const securityGated = securityDisabledFn(present, true);
+  const faceted = useMemo(() => applyFacets(items, facets, outdatedIds), [items, facets, outdatedIds]);
+  const search = useMemo(() => createSearch(faceted), [faceted]);
+  const filtered = useMemo(() => search(q), [search, q]);
   const { favorites, others, hiddenCount } = partitionItems(filtered, showHidden);
 
-  const onDetailSave = async (enr: Enrichment) => {
-    if (!selected) return;
-    await invoke("save_enrichment", { id: selected.id, enrichment: enr });
-    const rows = await invoke<EnrichedItem[]>("query");
-    setItems(rows);
-    setStatus(`${rows.length} items`);
-    setSelected(rows.find((r) => r.id === selected.id) ?? null);
+  const onDetailSave = async (enr: Enrichment, base?: EnrichedItem) => {
+    if (selected) await save(base ?? selected, enr);
   };
 
   // ⌘K / Ctrl+K toggles the command palette — ignored while another sheet is open.
@@ -351,7 +404,20 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showSettings, showUpdates, showDisk, showSecurity, showStars, showExport, showDoctor, showDeps, showThemes, showDescribe, readmeRepo, showPalette]);
+  }, [
+    showSettings,
+    showUpdates,
+    showDisk,
+    showSecurity,
+    showStars,
+    showExport,
+    showDoctor,
+    showDeps,
+    showThemes,
+    showDescribe,
+    readmeRepo,
+    showPalette,
+  ]);
 
   const c = (id: string, label: string, run: () => void): PaletteCommand => ({
     id,
@@ -361,6 +427,12 @@ export default function App() {
       run();
     },
   });
+  const unavailable: Record<string, boolean> = {
+    updates: updatesGated,
+    security: securityGated,
+    describe: !describeBtn.enabled || describingAll,
+    rescan: scanning,
+  };
   const paletteCommands: PaletteCommand[] = [
     c("updates", "Check for updates", () => setShowUpdates(true)),
     c("disk", "Disk usage", () => setShowDisk(true)),
@@ -382,7 +454,7 @@ export default function App() {
       rescan();
     }),
     c("theme", "Toggle light / dark", () => toggleTheme()),
-  ];
+  ].filter((command) => !unavailable[command.id]);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -427,14 +499,55 @@ export default function App() {
             onToggleTheme={toggleTheme}
           />
         </div>
+        {loadError && (
+          <div role="alert" className="coverage">
+            {loadError}
+            <button disabled={scanning} onClick={() => (retryScan ? void rescan() : void refresh(true))}>
+              Retry
+            </button>
+          </div>
+        )}
+        {configError && (
+          <div role="alert" className="coverage">
+            {configError}
+            <button onClick={loadConfig}>Reload settings</button>
+          </div>
+        )}
+        {depsError && (
+          <div role="alert" className="coverage">
+            Manager detection failed. {depsError}
+            <button onClick={reloadDeps}>Retry detection</button>
+          </div>
+        )}
+        {inventory.stale.length > 0 && (
+          <div role="status" className="coverage">
+            Incomplete inventory · {inventory.stale.join(", ")} unavailable. Previous entries may be out of date. Last
+            scan {new Date(inventory.observed * 1000).toLocaleString()}.
+            <button onClick={rescan} disabled={scanning}>
+              Retry scan
+            </button>
+          </div>
+        )}
         <div className="workspace">
           <div className="main-col">
             {loading ? (
               <SkeletonRows n={8} />
             ) : (
               <>
-                <FavoritesGroup favorites={favorites} updates={updates} onSelect={setSelected} onToggleFavorite={toggleFavorite} selected={selected} describing={describing} />
-                {others.length === 0 && items.length > 0 ? (
+                {!items.length && !loadError && (
+                  <div className="empty">
+                    No tools detected. <button onClick={rescan}>Scan again</button>
+                  </div>
+                )}
+                <FavoritesGroup
+                  favorites={favorites}
+                  updates={updates}
+                  onSelect={setSelected}
+                  onToggleFavorite={toggleFavorite}
+                  selected={selected}
+                  describing={describing}
+                />
+                {others.length === 0 && favorites.length === 0 && items.length > 0 ? (
                   <div className="empty">
                     <div className="big">No tools match your filters.</div>
                     <button
@@ -449,7 +562,15 @@ export default function App() {
                     </button>
                   </div>
                 ) : (
-                  <VirtualItemList rows={groupRows(others, groupBy, collapsedGroups)} onToggleGroup={toggleGroup} updates={updates} onSelect={setSelected} onToggleFavorite={toggleFavorite} selected={selected} describing={describing} />
+                  <VirtualItemList
+                    rows={groupRows(others, groupBy, collapsedGroups)}
+                    onToggleGroup={toggleGroup}
+                    updates={updates}
+                    onSelect={setSelected}
+                    onToggleFavorite={toggleFavorite}
+                    selected={selected}
+                    describing={describing}
+                  />
                 )}
               </>
             )}
@@ -464,7 +585,20 @@ export default function App() {
                 update={updates[selected.id] ?? null}
                 disk={disk[selected.id] ?? null}
                 security={security[selected.id] ?? null}
-                escEnabled={!showDoctor && !showUpdates && !showSettings && !showDisk && !showSecurity && !showExport && !showDeps && !showStars && !showDescribe && !showThemes && !readmeRepo}
+                escEnabled={
+                  !showDoctor &&
+                  !showUpdates &&
+                  !showSettings &&
+                  !showDisk &&
+                  !showSecurity &&
+                  !showExport &&
+                  !showDeps &&
+                  !showStars &&
+                  !showDescribe &&
+                  !showThemes &&
+                  !showPalette &&
+                  !readmeRepo
+                }
                 onClose={() => setSelected(null)}
                 onSave={onDetailSave}
                 onDescribe={describeItem}
@@ -485,29 +619,62 @@ export default function App() {
               <UpdatesView
                 outdated={items.filter((it) => updates[it.id])}
                 updates={updates}
-                progress={progress}
-                online={online}
+                coverage={updateCoverage}
                 checking={checkingUpdates}
                 onRecheck={checkUpdates}
-                onClose={() => setShowUpdates(false)}
               />
             </Sheet>
           )}
           {showSettings && config && (
             <Sheet key="settings" title="Settings" onClose={() => setShowSettings(false)}>
-              <SettingsView config={config} online={online} onClose={() => setShowSettings(false)} onSaveProvider={saveProvider}
-                onRescan={rescan} scanning={scanning} itemCount={items.length} onOpenDeps={() => { setShowSettings(false); setDepsOnlyMissing(true); setShowDeps(true); }}
-                githubClientId={config.github_client_id} onSaveGithubClientId={saveGithubClientId}
-                ghStatus={ghStatus} onGhChanged={loadGhStatus}
-                nvdApiKey={config.nvd_api_key} onSaveNvdKey={saveNvdKey}
-                onOpenThemes={() => { setShowSettings(false); setShowThemes(true); }} />
+              <SettingsView
+                config={config}
+                online={online}
+                onClose={() => setShowSettings(false)}
+                onSaveProvider={saveProvider}
+                onRescan={rescan}
+                scanning={scanning}
+                itemCount={items.length}
+                onOpenDeps={() => {
+                  setShowSettings(false);
+                  setDepsOnlyMissing(false);
+                  setShowDeps(true);
+                }}
+                githubClientId={config.github_client_id}
+                onSaveGithubClientId={saveGithubClientId}
+                ghStatus={ghStatus}
+                onGhChanged={() => loadGhStatus(true)}
+                nvdApiKey={config.nvd_key_set ? "configured" : ""}
+                onSaveNvdKey={saveNvdKey}
+                onOpenThemes={() => {
+                  setShowSettings(false);
+                  setShowThemes(true);
+                }}
+              />
             </Sheet>
           )}
           {showThemes && (
-            <Sheet key="themes" title="Themes" width={760} onClose={() => { setShowThemes(false); restoreActive(); }}>
-              <ThemesView themes={themes} activeId={activeTheme} defaults={modeDefaults} onSelect={(id) => selectTheme(id)}
-                onSave={saveTheme} onDelete={deleteTheme} onApplyPreview={applyTheme} onRestore={restoreActive}
-                describeEnabled={describeBtn.enabled} describeReason={describeBtn.reason} />
+            <Sheet
+              key="themes"
+              title="Themes"
+              width={760}
+              onClose={() => {
+                setShowThemes(false);
+                restoreActive();
+              }}
+            >
+              <ThemesView
+                themes={themes}
+                activeId={activeTheme}
+                defaults={modeDefaults}
+                onSelect={(id) => selectTheme(id)}
+                onSave={saveTheme}
+                onDelete={deleteTheme}
+                onApplyPreview={applyTheme}
+                onRestore={restoreActive}
+                describeEnabled={describeBtn.enabled}
+                describeReason={describeBtn.reason}
+              />
             </Sheet>
           )}
           {showDisk && (
@@ -517,6 +684,7 @@ export default function App() {
                 disk={disk}
                 analyzing={analyzingDisk}
                 progress={diskProgress}
+                coverage={diskCoverage}
                 onAnalyze={analyzeDisk}
               />
             </Sheet>
@@ -526,11 +694,11 @@ export default function App() {
               <SecurityView
                 findings={Object.values(security)}
                 scanning={scanningSecurity}
-                scanned={securityScanned}
+                osv={osv}
+                brew={brew}
                 progress={securityProgress}
-                online={online}
                 onScan={scanSecurity}
-                nvdKeySet={!!config?.nvd_api_key}
+                nvdKeySet={!!config?.nvd_key_set}
                 hbCves={hbCves}
                 hbScanning={hbScanning}
                 hbProgress={hbProgress}
@@ -539,46 +707,118 @@ export default function App() {
             </Sheet>
           )}
           {showDescribe && (
-            <Sheet key="describe" title="Describe items" onClose={() => setShowDescribe(false)}>
-              <DescribeView
-                items={items}
-                onDescribe={describeMany}
-                onStop={stopDescribeAll}
-                busy={describingAll}
-                progress={describeProgress}
-              />
+            <Sheet
+              key="describe"
+              title={proposals.length ? "Review suggestions" : "Describe items"}
+              onClose={() => {
+                setShowDescribe(false);
+                setRequest([]);
+              }}
+            >
+              {reviewSummary && <p role="status">{reviewSummary}</p>}
+              {proposals.length ? (
+                <SuggestionReview
+                  proposals={proposals}
+                  apply={applyProposals}
+                  discard={() => {
+                    setProposals([]);
+                    setReviewSummary("");
+                    setShowDescribe(false);
+                  }}
+                />
+              ) : (
+                <>
+                  {!describingAll && (
+                    <p className="doctor-intro">
+                      Send names, versions and sources to {activeProvider?.command || "your provider"}. Review each
+                      change before saving.
+                    </p>
+                  )}
+                  {request.length && !describingAll ? (
+                    <button className="primary" onClick={() => describeMany(request)}>
+                      Describe {items.find((i) => i.id === request[0])?.display_name}
+                    </button>
+                  ) : (
+                    <DescribeView
+                      items={items}
+                      onDescribe={describeMany}
+                      onStop={stopDescribeAll}
+                      busy={describingAll}
+                      progress={describeProgress}
+                    />
+                  )}
+                </>
+              )}
             </Sheet>
           )}
           {showStars && (
             <Sheet key="stars" title="GitHub Stars" width={780} onClose={() => setShowStars(false)}>
-              <StarsView items={items} repos={stars} starred={starred} loading={starsLoading}
-                connected={ghStatus ? ghStatus.connected : true} onRefresh={loadStars} onToggle={toggleStar} onReadme={setReadmeRepo} />
+              {starsError ? (
+                <p role="alert">
+                  {starsError} <button onClick={loadStars}>Retry</button>
+                </p>
+              ) : (
+                <StarsView
+                  items={items}
+                  repos={stars}
+                  starred={starred}
+                  loading={starsLoading}
+                  connected={ghStatus ? ghStatus.connected : true}
+                  onRefresh={loadStars}
+                  onToggle={toggleStar}
+                  onReadme={setReadmeRepo}
+                />
+              )}
             </Sheet>
           )}
           {readmeRepo && (
             <Sheet key="readme" title={readmeRepo.full_name} width={820} onClose={() => setReadmeRepo(null)}>
-              <ReadmeView repo={readmeRepo} />
+              <Suspense fallback={<p>Loading README…</p>}>
+                <ReadmeView repo={readmeRepo} />
+              </Suspense>
             </Sheet>
           )}
           {showExport && (
             <Sheet key="export" title="Export" width={760} onClose={() => setShowExport(false)}>
-              <ExportView items={items} />
+              <ExportView key={inventory.revision} items={items} />
             </Sheet>
           )}
           {showDeps && (
-            <Sheet key="deps" title={depsOnlyMissing ? "Dependencies" : "Some tools aren't installed"} onClose={dismissDeps}>
-              <DependencyView deps={deps} onlyMissing={depsOnlyMissing} />
+            <Sheet key="deps" title={depsOnlyMissing ? "Missing tools" : "Package managers"} onClose={dismissDeps}>
+              <button className="tbtn" onClick={reloadDeps}>
+                Check again
+              </button>
+              {depsError ? (
+                <p role="alert">{depsError}</p>
+              ) : (
+                <DependencyView deps={deps} onlyMissing={depsOnlyMissing} />
+              )}
               <div className="actions" style={{ marginTop: "18px" }}>
-                <button className="primary" onClick={dismissDeps}>Got it</button>
+                <button className="primary" onClick={dismissDeps}>
+                  Got it
+                </button>
               </div>
             </Sheet>
           )}
         </AnimatePresence>
       </main>
-      <CommandPalette open={showPalette} onClose={() => setShowPalette(false)} commands={paletteCommands}
-        items={items} onPickItem={(it) => { setShowPalette(false); setSelected(it); }} />
-      <Toaster theme={isDark ? "dark" : "light"} position="bottom-right"
-        toastOptions={{ style: { background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--line2)" } }} />
+      <CommandPalette
+        open={showPalette}
+        onClose={() => setShowPalette(false)}
+        commands={paletteCommands}
+        items={items}
+        onPickItem={(it) => {
+          setShowPalette(false);
+          setSelected(it);
+        }}
+      />
+      <Toaster
+        theme={isDark ? "dark" : "light"}
+        position="bottom-right"
+        toastOptions={{
+          style: { background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--line2)" },
+        }}
+      />
     </MotionConfig>
   );
 }

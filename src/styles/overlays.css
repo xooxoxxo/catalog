@@ -1,7 +1,7 @@
 
 /* Base UI portalled surfaces */
 .hb-cve { margin-top:4px; }
-.exp-tag { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--orphan);
+.exp-tag { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--text);
   background:color-mix(in srgb, var(--orphan) 16%, transparent); border-radius:var(--radius-sm); padding:1px 6px; margin-left:6px; }
 .bui-pos { z-index:1000; }
 

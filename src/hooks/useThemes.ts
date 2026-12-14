@@ -44,7 +44,7 @@ export function useThemes() {
         }
         return next;
       });
-      invoke("set_active_theme", { id }).catch(() => {});
+      invoke("set_active_theme", { id }).catch(e=>toast.error(String(e)));
     },
     [themes],
   );
@@ -98,7 +98,7 @@ export function useThemes() {
           setShowThemes(true);
         }
       } catch {
-        /* ignore unreadable/invalid file */
+        toast.error("Could not import that theme.");
       }
     },
     [saveTheme],
@@ -108,7 +108,7 @@ export function useThemes() {
   useEffect(() => {
     invoke<string[]>("take_pending_theme_files")
       .then((paths) => paths.forEach(importThemeFromPath))
-      .catch(() => {});
+      .catch(e=>toast.error(String(e)));
     const un = listen<string[]>("open-theme-files", (e) => e.payload.forEach(importThemeFromPath));
     return () => {
       un.then((f) => f());
@@ -126,9 +126,9 @@ export function useThemes() {
             applyTheme(t);
             setActiveThemeId(t.id);
           })
-          .catch(() => {});
+          .catch(e=>toast.error(String(e)));
       })
-      .catch(() => {});
+      .catch(e=>toast.error(String(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

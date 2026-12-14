@@ -11,7 +11,7 @@ For a high-level overview of the project, see the [README](./README.md). For our
 **macOS** (Apple Silicon or Intel) with the following installed:
 
 - **Rust** (stable) — install via [rustup](https://rustup.rs/)
-- **Node.js** 22 — check `.nvmrc` for the pinned version; [nvm](https://github.com/nvm-sh/nvm) or [Homebrew](https://brew.sh/) work well
+- **Node.js** 24 — check `.nvmrc` for the pinned version; [nvm](https://github.com/nvm-sh/nvm) or [Homebrew](https://brew.sh/) work well
 - **Xcode Command Line Tools** — run `xcode-select --install` if you don't have them
 
 The dev tools that catalog *scans* (Homebrew, Cargo, npm, etc.) only need to exist for their entries to appear in the app — none are required to build or develop.
@@ -25,7 +25,7 @@ The dev tools that catalog *scans* (Homebrew, Cargo, npm, etc.) only need to exi
 ```bash
 git clone https://github.com/xooxoxxo/catalog
 cd catalog
-npm install
+npm ci
 ```
 
 ### Run the app
@@ -42,13 +42,16 @@ To restart the Rust backend, quit the app and run the command again.
 
 ## Before You Open a PR
 
-Run these checks locally — they're exactly what CI runs, and all must pass to merge.
+Run the following local checks before opening a PR. CI also checks dependency age, validates a generated CycloneDX inventory and launches a packaged macOS build.
 
 ### Frontend build & tests
 
 ```bash
 npm run build    # type-check and build the vite bundle
-npm test         # vitest (logic tests, 88 total)
+npm test
+node scripts/check-budget.mjs
+node scripts/benchmark-search.mjs  # optional local comparison with synthetic data
+(cd site && npm ci && npm test && npm run build && node ../scripts/check-site.mjs)
 ```
 
 ### Rust checks
@@ -57,9 +60,11 @@ From the `src-tauri/` directory:
 
 ```bash
 cargo fmt --check     # check formatting (if this fails, run cargo fmt)
-cargo clippy --all-targets -- -D warnings   # lint check (warnings = errors)
-cargo test            # Rust unit tests
+cargo clippy --locked --all-targets -- -D warnings   # lint check (warnings = errors)
+cargo test --locked   # deterministic tests
 ```
+
+The ignored workstation test reads local package lists and expects a populated Homebrew installation. To exercise it separately, run `cargo test --locked --lib scan_all_returns_multiple_sources_with_unique_ids -- --ignored`. The packaged startup check uses a disposable profile.
 
 If you're using an IDE, enable `format on save` and `clippy on save` to catch issues as you code.
 
@@ -70,7 +75,7 @@ If you're using an IDE, enable `format on save` and `clippy on save` to catch is
 ### Rust
 
 - **Format** with `cargo fmt` — the entire repo is rustfmt-clean and CI enforces it.
-- **Lint** with `cargo clippy --all-targets -- -D warnings` — all warnings must be eliminated.
+- **Lint** with `cargo clippy --locked --all-targets -- -D warnings` — all warnings must be eliminated.
 
 ### TypeScript / JavaScript
 
@@ -142,3 +147,11 @@ Use the [feature request template](https://github.com/xooxoxxo/catalog/issues/ne
 - Check the [README](./README.md) for a product overview.
 - Open a discussion or ask in an issue if you're stuck — we're here to help.
 - See [DESIGN.md](./DESIGN.md) for deeper architectural context.
+
+## macOS distribution
+
+Check the proposed tag with `python3 scripts/check-version.py vX.Y.Z`. The app manifests and both lockfiles must match. The site's version is independent. CI checks the packaged desktop app on native Apple Silicon and Intel runners.
+
+For local qualification, set `APPLE_SIGNING_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to the name of a provisioned Keychain profile. Run `bash scripts/package-macos.sh vX.Y.Z` on an Apple Silicon Mac with Rosetta and both Rust targets. This sends the signed app and disk image to Apple for notarization and saves the verified disk image and SHA-256 file in `src-tauri/target/verified/`. The command creates no tag or GitHub release.
+
+For an approved local distribution, publish the exact verified files. Keep the repository variable `APPLE_SIGNING_IDENTITY` unset for this path. Setting that variable opts into a separate tag-triggered CI build that needs its own Apple credentials and creates a draft for review.

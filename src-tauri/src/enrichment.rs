@@ -24,6 +24,7 @@ pub struct Enrichment {
 /// Detected item + merged enrichment, sent to the frontend.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EnrichedItem {
+    pub saved: Enrichment,
     // detected (from Item)
     pub id: String,
     pub name: String,
@@ -53,6 +54,16 @@ pub struct EnrichmentStore {
 }
 
 impl EnrichmentStore {
+    // Preserve the original storage key so undoing a merge never requires rewriting user data.
+    pub fn annotation_key<'a>(&self, id: &'a str, aliases: &'a crate::store::Aliases) -> &'a str {
+        if self.items.contains_key(id) {
+            return id;
+        }
+        aliases
+            .get(id)
+            .filter(|old| self.items.contains_key(*old))
+            .map_or(id, String::as_str)
+    }
     pub fn get(&self, id: &str) -> Option<&Enrichment> {
         self.items.get(id)
     }
@@ -73,19 +84,59 @@ pub fn store_path() -> PathBuf {
         .join("enrichment.toml")
 }
 
-pub fn load_from(path: &std::path::Path) -> EnrichmentStore {
-    match std::fs::read_to_string(path) {
-        Ok(s) => toml::from_str(&s).unwrap_or_default(),
-        Err(_) => EnrichmentStore::default(), // absent/unreadable → empty
-    }
+pub fn load_from(path: &std::path::Path) -> Result<EnrichmentStore, String> {
+    crate::persist::read(path)?.map(|s|toml::from_str(&s).map_err(|_|format!("Invalid annotations in {}. Restore the original or enrichment.bak before saving.",path.display()))).transpose().map(Option::unwrap_or_default)
 }
-
-pub fn save_to(path: &std::path::Path, store: &EnrichmentStore) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let toml = toml::to_string_pretty(store).map_err(|e| e.to_string())?;
-    std::fs::write(path, toml).map_err(|e| e.to_string())
+fn save_to(path: &std::path::Path, store: &EnrichmentStore) -> Result<(), String> {
+    crate::persist::write(
+        path,
+        &toml::to_string_pretty(store).map_err(|e| e.to_string())?,
+        true,
+    )
+}
+#[cfg(test)]
+pub fn patch(
+    path: &std::path::Path,
+    id: String,
+    base: Enrichment,
+    next: Enrichment,
+) -> Result<(), String> {
+    patch_with_aliases(path, id, base, next, &crate::store::Aliases::new())
+}
+pub fn patch_with_aliases(
+    path: &std::path::Path,
+    id: String,
+    base: Enrichment,
+    next: Enrichment,
+    aliases: &crate::store::Aliases,
+) -> Result<(), String> {
+    crate::persist::locked(path, || {
+        let mut store = load_from(path)?;
+        let id = store.annotation_key(&id, aliases).to_owned();
+        let mut current = store.get(&id).cloned().unwrap_or_default();
+        macro_rules! change {
+            ($field:ident) => {
+                if base.$field != next.$field {
+                    if current.$field != base.$field && current.$field != next.$field {
+                        return Err(format!(
+                            "{} changed elsewhere. Reload before saving.",
+                            stringify!($field)
+                        ));
+                    }
+                    current.$field = next.$field;
+                }
+            };
+        }
+        change!(tags);
+        change!(notes);
+        change!(description);
+        change!(alias);
+        change!(hidden);
+        change!(favorite);
+        change!(llm_confirmed);
+        store.set(id, current);
+        save_to(path, &store)
+    })
 }
 
 /// Pure: overlay enrichment onto a detected item.
@@ -102,6 +153,7 @@ pub fn merge(item: &crate::item::Item, enr: Option<&Enrichment>) -> EnrichedItem
         Some(e.description.clone())
     };
     EnrichedItem {
+        saved: e.clone(),
         id: item.id.clone(),
         name: item.name.clone(),
         source: item.source.clone(),
@@ -125,12 +177,51 @@ pub fn merge(item: &crate::item::Item, enr: Option<&Enrichment>) -> EnrichedItem
 #[cfg(test)]
 mod store_tests {
     use super::*;
+    #[test]
+    fn invalid_toml_survives_save() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("test.toml");
+        std::fs::write(&p, "[broken").unwrap();
+        assert!(patch(
+            &p,
+            "key".into(),
+            Enrichment::default(),
+            Enrichment::default()
+        )
+        .is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "[broken");
+    }
+    #[test]
+    fn disjoint_edits_survive_and_stale_changes_conflict() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("test.toml");
+        let save = |next| patch(&p, "key".into(), Enrichment::default(), next);
+        save(Enrichment {
+            favorite: true,
+            ..Default::default()
+        })
+        .unwrap();
+        save(Enrichment {
+            notes: "mine".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(save(Enrichment {
+            notes: "other".into(),
+            ..Default::default()
+        })
+        .is_err());
+        let data = load_from(&p).unwrap();
+        let item = data.get("key").unwrap();
+        assert!(item.favorite);
+        assert_eq!(item.notes, "mine");
+    }
 
     #[test]
     fn load_missing_file_is_empty() {
         let p = std::env::temp_dir().join("tooldex-test-missing-xyz.toml");
         let _ = std::fs::remove_file(&p);
-        assert_eq!(load_from(&p).items.len(), 0);
+        assert_eq!(load_from(&p).unwrap().items.len(), 0);
     }
 
     #[test]
@@ -146,7 +237,7 @@ mod store_tests {
             },
         );
         save_to(&p, &s).unwrap();
-        let loaded = load_from(&p);
+        let loaded = load_from(&p).unwrap();
         assert!(loaded.get("brew:eza").unwrap().favorite);
         assert_eq!(
             loaded.get("brew:eza").unwrap().tags,
@@ -221,5 +312,39 @@ mod merge_tests {
             ..Default::default()
         };
         assert_eq!(merge(&item(), Some(&e)).display_name, "eza");
+    }
+
+    #[test]
+    fn merged_store_app_edits_are_reversible_and_keep_newer_notes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.toml");
+        let aliases = crate::store::Aliases::from([("mas:1".into(), "app:org.editor".into())]);
+        let old = Enrichment {
+            notes: "original".into(),
+            ..Default::default()
+        };
+        patch(
+            &path,
+            "app:org.editor".into(),
+            Enrichment::default(),
+            old.clone(),
+        )
+        .unwrap();
+        let current = Enrichment {
+            notes: "edited during describe".into(),
+            ..old.clone()
+        };
+        patch(&path, "app:org.editor".into(), old.clone(), current).unwrap();
+        let suggested = Enrichment {
+            description: "editor".into(),
+            ..old.clone()
+        };
+        patch_with_aliases(&path, "mas:1".into(), old, suggested, &aliases).unwrap();
+        let store = load_from(&path).unwrap();
+        assert_eq!(store.annotation_key("mas:1", &aliases), "app:org.editor");
+        assert!(store.get("mas:1").is_none());
+        let restored = store.get("app:org.editor").unwrap();
+        assert_eq!(restored.notes, "edited during describe");
+        assert_eq!(restored.description, "editor");
     }
 }

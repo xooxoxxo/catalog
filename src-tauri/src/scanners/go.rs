@@ -1,6 +1,5 @@
 use crate::item::Item;
 use std::path::PathBuf;
-use std::process::Command;
 
 /// Pure: map binary names + their dir into Items. No metadata beyond name/path.
 pub fn parse_go_bins(names: &[String], bin_dir: &str) -> Vec<Item> {
@@ -21,43 +20,61 @@ pub fn parse_go_bins(names: &[String], bin_dir: &str) -> Vec<Item> {
         .collect()
 }
 
-fn gopath_bin() -> Option<String> {
-    // env PATH augmented so bare `go` resolves under the GUI PATH.
-    let out = Command::new("go")
-        .args(["env", "GOPATH"])
-        .env("PATH", super::dev_path())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let gopath = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if gopath.is_empty() {
-        return None;
-    }
-    Some(format!("{gopath}/bin"))
-}
-
 pub fn scan() -> Result<Vec<Item>, String> {
-    let Some(bin_dir) = gopath_bin() else {
-        return Ok(vec![]);
-    };
-    let dir = PathBuf::from(&bin_dir);
-    if !dir.is_dir() {
-        return Ok(vec![]);
+    let output = super::read_manager("go", &["env", "-json", "GOBIN", "GOPATH"])?;
+    let env: serde_json::Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
+    let dirs = bin_dirs(&env)?;
+    let mut result = Vec::new();
+    for dir in dirs {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(it) => it,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        let mut names = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if super::executable(&entry.path()) {
+                names.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        result.extend(parse_go_bins(&names, &dir.to_string_lossy()));
     }
-    let names: Vec<String> = std::fs::read_dir(&dir)
-        .map_err(|e| e.to_string())?
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_file())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
-    Ok(parse_go_bins(&names, &bin_dir))
+    Ok(result)
+}
+fn bin_dirs(env: &serde_json::Value) -> Result<Vec<PathBuf>, String> {
+    let dirs = match env["GOBIN"].as_str().filter(|v| !v.is_empty()) {
+        Some(dir) => vec![PathBuf::from(dir)],
+        None => std::env::split_paths(
+            env["GOPATH"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .ok_or("missing GOPATH")?,
+        )
+        .map(|p| p.join("bin"))
+        .collect(),
+    };
+    if dirs.iter().any(|d| !d.is_absolute()) {
+        return Err("Expected absolute Go tool roots".into());
+    }
+    Ok(dirs)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn respects_alternate_go_roots() {
+        let mut env = serde_json::json!({"GOPATH":"/a:/b","GOBIN":"/overridden"});
+        assert_eq!(bin_dirs(&env).unwrap(), vec![PathBuf::from("/overridden")]);
+        env["GOBIN"] = "".into();
+        assert_eq!(
+            bin_dirs(&env).unwrap(),
+            vec![PathBuf::from("/a/bin"), PathBuf::from("/b/bin")]
+        );
+        env["GOPATH"] = "".into();
+        assert!(bin_dirs(&env).is_err());
+    }
     #[test]
     fn maps_names_to_items() {
         let names = vec!["gopls".to_string(), "dlv".to_string()];

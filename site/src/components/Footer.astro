@@ -1,6 +1,6 @@
 ---
 import OwlMark from "./OwlMark.astro";
-import { REPO_URL, RELEASES_LATEST_URL, XO_URL, JOVIAN_URL } from "../config";
+import { REPO_URL, INSTALL, INSTALL_URL, XO_URL, JOVIAN_URL } from "../config";
 const year = 2026;
 const license = `${REPO_URL}/blob/main/LICENSE`;
 ---
@@ -11,12 +11,12 @@ const license = `${REPO_URL}/blob/main/LICENSE`;
         <span class="footer-mark"><OwlMark size={30} /> <img class="wm-img" src="/wordmark.png" alt="Catalog" width="1007" height="388" /></span>
         <p class="footer-tag">Know every dev tool on your machine: what it is, whether it's safe,
           and what's worth keeping.</p>
-        <a class="btn btn-primary footer-dl" href={RELEASES_LATEST_URL} target="_blank" rel="noopener">Download for macOS</a>
+        <a class="btn btn-primary footer-dl" href={INSTALL_URL} target="_blank" rel="noopener">{INSTALL.label}</a>
       </div>
       <div class="footer-cols r-up">
         <div class="footer-col">
           <span class="footer-col-h mono">Product</span>
-          <a href={RELEASES_LATEST_URL} target="_blank" rel="noopener">Download</a>
+          <a href={INSTALL_URL} target="_blank" rel="noopener">{INSTALL.label}</a>
           <a href="#features">Features</a>
           <a href="#faq">FAQ</a>
         </div>

@@ -1,5 +1,4 @@
 use crate::item::Item;
-use std::process::Command;
 
 /// Pure: parse `mas list` stdout. Each line: "<id>  <name> (<version>)".
 pub fn parse_mas_list(stdout: &str) -> Vec<Item> {
@@ -35,20 +34,14 @@ pub fn parse_mas_list(stdout: &str) -> Vec<Item> {
 }
 
 pub fn scan() -> Result<Vec<Item>, String> {
-    let bin = ["/opt/homebrew/bin/mas", "/usr/local/bin/mas"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists());
-    let Some(bin) = bin else {
-        return Ok(vec![]);
-    }; // mas not installed → no MAS items
-    let out = Command::new(bin)
-        .arg("list")
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !out.status.success() {
-        return Ok(vec![]);
+    let output = super::read_manager("mas", &["list"])?;
+    let rows = parse_mas_list(&output);
+    if rows.len() != output.lines().filter(|l| !l.trim().is_empty()).count()
+        || rows.iter().any(|r| r.id[4..].parse::<u64>().is_err())
+    {
+        return Err("invalid mas response".into());
     }
-    Ok(parse_mas_list(&String::from_utf8_lossy(&out.stdout)))
+    Ok(rows)
 }
 
 #[cfg(test)]

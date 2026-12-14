@@ -29,11 +29,15 @@ fn themes_path() -> PathBuf {
         .join("themes.json")
 }
 
-pub fn load_from(path: &Path) -> Vec<Theme> {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str::<Vec<Theme>>(&s).ok())
-        .unwrap_or_default()
+pub fn load_from(path: &Path) -> Result<Vec<Theme>, String> {
+    crate::persist::read(path)?
+        .map(|s| {
+            serde_json::from_str(&s).map_err(|_| {
+                "Invalid themes.json. Original preserved. Check themes.bak.".to_string()
+            })
+        })
+        .transpose()
+        .map(Option::unwrap_or_default)
 }
 
 pub fn write_to(path: &Path, themes: &[Theme]) -> Result<(), String> {
@@ -41,7 +45,7 @@ pub fn write_to(path: &Path, themes: &[Theme]) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_string_pretty(themes).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+    crate::persist::write(path, &json, true)
 }
 
 /// Pure: upsert a theme by id (replace if id exists, else append).
@@ -53,19 +57,23 @@ pub fn upsert(mut themes: Vec<Theme>, t: Theme) -> Vec<Theme> {
     themes
 }
 
-pub fn list() -> Vec<Theme> {
+pub fn list() -> Result<Vec<Theme>, String> {
     load_from(&themes_path())
 }
 pub fn save(t: Theme) -> Result<(), String> {
-    write_to(&themes_path(), &upsert(list(), t))
+    crate::persist::locked(&themes_path(), || {
+        write_to(&themes_path(), &upsert(list()?, t))
+    })
 }
 pub fn delete(id: &str) -> Result<(), String> {
-    let kept: Vec<Theme> = list().into_iter().filter(|t| t.id != id).collect();
-    write_to(&themes_path(), &kept)
+    crate::persist::locked(&themes_path(), || {
+        let kept: Vec<Theme> = list()?.into_iter().filter(|t| t.id != id).collect();
+        write_to(&themes_path(), &kept)
+    })
 }
 pub fn export(path: &str, t: &Theme) -> Result<(), String> {
     let json = serde_json::to_string_pretty(t).map_err(|e| e.to_string())?;
-    std::fs::write(path, json).map_err(|e| e.to_string())
+    crate::persist::write(Path::new(path), &json, false)
 }
 pub fn read_file(path: &str) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
@@ -101,7 +109,7 @@ mod tests {
     fn write_read_roundtrip() {
         let p = std::env::temp_dir().join("catalog-themes-test.json");
         write_to(&p, &[theme("x")]).unwrap();
-        assert_eq!(load_from(&p).len(), 1);
+        assert_eq!(load_from(&p).unwrap().len(), 1);
         let _ = std::fs::remove_file(&p);
     }
 }

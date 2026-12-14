@@ -21,11 +21,32 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: node scripts/check-budget.mjs
+      - run: python3 scripts/check-version.py
+      - name: Validate generated CycloneDX document
+        run: |
+          node scripts/check-sbom.mjs "$RUNNER_TEMP/sbom.json"
+          curl -fsSL --retry 2 https://cyclonedx.org/schema/bom-1.5.schema.json -o "$RUNNER_TEMP/schema.json"
+          echo "a00fcba23a44b72179ac1f288be4c3529b59f6e1b3719709a40685f177516b46  $RUNNER_TEMP/schema.json" | sha256sum -c
+          python3 -m venv "$RUNNER_TEMP/schema"
+          "$RUNNER_TEMP/schema/bin/pip" install 'jsonschema>=4.22,<5'
+          "$RUNNER_TEMP/schema/bin/python" -c 'import json, jsonschema, os; os.chdir(os.environ["RUNNER_TEMP"]); jsonschema.validate(json.load(open("sbom.json")),json.load(open("schema.json")))'
+
+  dependency-age:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/dependency-age.py "$BASE_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
 
   site:
     runs-on: ubuntu-latest
@@ -36,20 +57,32 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: site/package-lock.json
       - run: npm ci
       - run: npm test
-      - run: npm run build
+      - run: npm run build && node ../scripts/check-site.mjs
+      - name: Exercise the published fixture
+        env:
+          PUBLIC_CATALOG_VERIFIED_DMG: https://github.com/xooxoxxo/catalog/releases/download/v1.2.3/catalog_1.2.3_universal.dmg
+        run: npm run build && node ../scripts/check-site.mjs
 
   rust:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build
@@ -61,7 +94,18 @@ jobs:
           workspaces: src-tauri
       - run: cargo fmt --check
         working-directory: src-tauri
-      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets -- -D warnings
         working-directory: src-tauri
-      - run: cargo test
+      - run: cargo test --locked
         working-directory: src-tauri
+
+      - name: Packaged WebView startup
+        env:
+          NATIVE_ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(uname -m)" = "$NATIVE_ARCH"
+          npm run tauri build -- --ci --bundles app --no-sign
+          app=src-tauri/target/release/bundle/macos/catalog.app
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          python3 scripts/smoke-macos.py "$app" "$NATIVE_ARCH"

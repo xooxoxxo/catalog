@@ -26,7 +26,8 @@ pub(crate) fn db_path(app: &tauri::AppHandle) -> String {
 
 /// Generic done/total progress payload emitted during long scans.
 #[derive(Clone, serde::Serialize)]
-pub(crate) struct Progress {
+pub(crate) struct Progress<'a> {
+    pub job_id: &'a str,
     pub done: usize,
     pub total: usize,
 }

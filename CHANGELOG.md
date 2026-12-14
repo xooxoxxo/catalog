@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Audit coverage, completion time, cancellation and retry controls
+- Field-by-field review for AI descriptions and tags
+- Dated exports with a manifest, a restore preview and manual steps for unsupported tools
 - Multi-source dev-tool scanning across Homebrew, Cargo, npm, pipx, uv, Go, Bun, and mas with automatic version tracking
 - Fuzzy search and virtualized list UI for fast navigation through installed tools
 - AI enrichment via pluggable provider CLIs (local-first architecture with user-configured external providers)
@@ -27,9 +30,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Upgraded the toolchain to current majors: TypeScript 6, Vite 8, @vitejs/plugin-react 6, Astro 7 (site), rusqlite 0.40, toml 1.1, and refreshed GitHub Actions (checkout v7, setup-node v6, deploy-pages v5, withastro/action v6)
+- Updates now present commands for review and copying. Catalog no longer opens Terminal to run them.
+- GitHub browsing uses read access by default. Starring requires a separate opt-in.
+- Catalog migrates existing NVD keys to macOS Keychain and uses local inventory while offline.
+- Installation links point to source instructions until a verified public download is available.
+- The toolchain now uses Node 24, TypeScript 7, Vite 8, Astro 7, rusqlite 0.40 and toml 1.1.
 
 ### Fixed
 
+- A failed check no longer appears as an empty successful result. Incomplete scans keep prior entries.
+- Interrupted writes and stale edits no longer silently replace saved annotations.
+- Merged App Store items keep their update and export actions. Ambiguous matches remain separate.
+- Keyboard dismissal closes the active sheet and restores focus.
 - CI: root test runner no longer pulls in the site's tests (which need the site's own dependencies); the site now has its own CI job for tests and build
 - Landing page no longer flashes hero content in and out on a cold (uncached) first load

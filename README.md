@@ -20,14 +20,14 @@ catalog is a macOS desktop app that scans the developer tooling installed across
 - **Command palette (`⌘K`)** — one launcher to fuzzy-search every tool *and* run any action (updates, security, disk, stars, themes, describe, rescan…) without touching the mouse.
 
 ### AI enrichment
-- **Describe with your own LLM** — one-click descriptions, aliases, and tags per tool, or batch-describe the whole catalog.
+- **Describe with your own LLM** — review descriptions and tags per tool, or batch-describe the whole catalog.
 - **Bring-your-own provider** — pluggable CLI providers out of the box: `claude`, `codex`, `ollama` (local), or a fully custom command. No API keys baked in.
-- **Metadata only** — prompts are built from already-collected metadata (name, version, source, path). catalog never instructs the model to run your binaries.
+- **Metadata only** — prompts are built from already-collected metadata (name, version, source). catalog never instructs the model to run your binaries.
 
 ### Audits
-- **Security / CVE scan** — surfaces known vulnerabilities, including a dedicated Homebrew CVE pass (optional NVD API key for higher rate limits).
-- **Updates** — detects which tools have newer versions available and can generate an update script.
-- **Disk usage** — measures what each tool costs on disk so you can find the hogs.
+- **Security / CVE scan** — surfaces known vulnerabilities, including a dedicated Homebrew CVE pass (NVD API key required for the Homebrew pass).
+- **Updates** checks supported managers. Review and copy the proposed commands for manual use.
+- **Disk usage** shows measured sizes, incomplete coverage and possible cleanup candidates.
 - **Doctor** — flags broken symlinks and PATH shadowing (two tools answering to the same name).
 - **Dependency check** — verifies the external tools catalog itself relies on are present.
 
@@ -41,7 +41,7 @@ catalog is a macOS desktop app that scans the developer tooling installed across
 - **Import / export** — share themes as `.ctlgtheme` files; double-clicking one opens catalog and imports it.
 
 ### Built for power users
-- Full keyboard operability, native notifications for long-running scans, `prefers-reduced-motion` support, and WCAG 2.1 AA color contrast targets in both themes.
+- Keyboard shortcuts, focus restoration for dialogs, native notifications for long-running scans, `prefers-reduced-motion` support, and WCAG 2.1 AA color contrast targets in both themes.
 
 ---
 
@@ -67,7 +67,7 @@ From the **command palette** (<kbd>⌘</kbd> <kbd>K</kbd>) you can fuzzy-search 
 - **macOS** (Apple Silicon or Intel)
 - For building from source:
   - [Rust](https://rustup.rs/) (stable)
-  - [Node.js](https://nodejs.org/) 22+
+  - [Node.js](https://nodejs.org/) 24
   - Xcode Command Line Tools (`xcode-select --install`)
 - For AI enrichment (optional): at least one supported LLM CLI on your `PATH` — e.g. [`claude`](https://docs.claude.com/en/docs/claude-code), `codex`, or [`ollama`](https://ollama.com/).
 
@@ -77,12 +77,12 @@ The tools catalog *scans* (brew, cargo, npm, …) only need to be present for th
 
 ## Install
 
-No prebuilt releases yet — build from source:
+To build Catalog from source, run these commands on your Mac.
 
 ```bash
 git clone https://github.com/xooxoxxo/catalog.git
 cd catalog
-npm install
+npm ci
 npm run tauri build
 ```
 
@@ -125,7 +125,7 @@ Open **Settings** in the app to configure:
 
 - **LLM provider** — choose the active provider and edit its command/args. The default is `claude`; `ollama` runs fully offline. Use `custom` to wire up any CLI that takes a prompt.
 - **GitHub** — connect via device flow to enable stars and README browsing.
-- **NVD API key** *(optional)* — improves Homebrew CVE scan rate limits.
+- **NVD API key** is required only for the experimental Homebrew check.
 
 ### Theme file format
 
@@ -154,9 +154,11 @@ Import from the Themes panel, or double-click a `.ctlgtheme` file in Finder.
 
 ## Privacy & security
 
-- **Local first.** catalog scans your machine locally. Nothing is uploaded by the app itself.
-- **Your LLM, your terms.** Enrichment runs through a provider CLI *you* configure. Prompts contain tool metadata only — never instructions to execute your binaries — and providers run in a sandboxed working directory.
-- **Secrets stay in the Keychain.** The GitHub token is stored in the macOS Keychain and is never returned to the web layer.
+- The inventory and your saved edits stay local. Catalog makes no startup connectivity probe. Local discovery uses your installed tools, which may have their own network behavior.
+- Running OSV sends package names, ecosystems and versions. The separate NVD check sends guessed Homebrew product names and versions. Update checks invoke your package managers. Review commands before manually applying changes.
+- GitHub browsing requests read access by default. Enabling star changes requests broader public repository write permission. Disconnect and revoke older authorizations on GitHub if you want to narrow an existing grant.
+- Descriptions send names, sources and versions to your configured CLI. Theme generation sends your theme description. Choose a provider you trust. Suggestions are reviewed before saving.
+- The GitHub token and NVD key use macOS Keychain. An existing plaintext NVD key is migrated after a verified Keychain write. An unreadable annotation or theme file stops edits. Preserve the affected file before restoring a valid local backup from the same directory.
 
 ---
 

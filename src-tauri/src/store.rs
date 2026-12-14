@@ -1,5 +1,11 @@
 use crate::item::Item;
 use rusqlite::{params, Connection};
+pub type Aliases = std::collections::BTreeMap<String, String>;
+pub fn aliases(db: &Connection) -> rusqlite::Result<Aliases> {
+    let mut q = db.prepare("SELECT canonical, original FROM aliases")?;
+    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
 
 pub fn open(path: &str) -> Result<Connection, rusqlite::Error> {
     let conn = Connection::open(path)?;
@@ -14,14 +20,68 @@ pub fn open(path: &str) -> Result<Connection, rusqlite::Error> {
             homepage TEXT,
             raw_desc TEXT,
             installed_on_request INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS aliases (
+            canonical TEXT PRIMARY KEY, original TEXT NOT NULL UNIQUE
+        );
+        CREATE TABLE IF NOT EXISTS generation (
+            singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL,
+            stale TEXT NOT NULL, observed INTEGER NOT NULL
         );",
     )?;
     Ok(conn)
 }
 
-/// Full rebuild: clear then insert. Inventory is disposable.
-pub fn rebuild(conn: &Connection, items: &[Item]) -> Result<usize, rusqlite::Error> {
+#[derive(serde::Serialize, Default)]
+pub struct Generation {
+    pub revision: i64,
+    pub stale: Vec<String>,
+    pub observed: i64,
+}
+
+pub fn generation(conn: &Connection) -> rusqlite::Result<Generation> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row(
+            "SELECT revision,stale,observed FROM generation WHERE singleton=1",
+            [],
+            |row| {
+                let stale: String = row.get(1)?;
+                Ok(Generation {
+                    revision: row.get(0)?,
+                    stale: stale
+                        .split(',')
+                        .filter(|v| !v.is_empty())
+                        .map(String::from)
+                        .collect(),
+                    observed: row.get(2)?,
+                })
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+#[cfg(test)]
+fn rebuild(conn: &Connection, items: &[Item]) -> rusqlite::Result<usize> {
+    publish(conn, items, &[], &Aliases::new())
+}
+
+pub fn publish(
+    db: &Connection,
+    items: &[Item],
+    stale: &[String],
+    aliases: &Aliases,
+) -> rusqlite::Result<usize> {
+    let conn = db.unchecked_transaction()?;
     conn.execute("DELETE FROM items", [])?;
+    conn.execute("DELETE FROM aliases", [])?;
+    for (canonical, original) in aliases {
+        conn.execute(
+            "INSERT INTO aliases VALUES (?1,?2)",
+            params![canonical, original],
+        )?;
+    }
     let mut stmt = conn.prepare(
         "INSERT INTO items (id,name,source,source_detail,version,exec_path,homepage,raw_desc,installed_on_request)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
@@ -39,6 +99,9 @@ pub fn rebuild(conn: &Connection, items: &[Item]) -> Result<usize, rusqlite::Err
             it.installed_on_request.map(|b| b as i64)
         ])?;
     }
+    drop(stmt);
+    conn.execute("INSERT INTO generation VALUES(1,1,?1,unixepoch()) ON CONFLICT(singleton) DO UPDATE SET revision=revision+1,stale=excluded.stale,observed=excluded.observed",[stale.join(",")])?;
+    conn.commit()?;
     Ok(items.len())
 }
 
@@ -102,6 +165,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn failed_insert_rolls_back_rows_and_revision() {
+        let db = open(":memory:").unwrap();
+        let map = Aliases::from([("mas:123".into(), "app:fixture".into())]);
+        publish(&db, &[sample()], &["mas".into()], &map).unwrap();
+        let other = Item {
+            id: "brew:other".into(),
+            ..sample()
+        };
+        assert!(publish(&db, &[other.clone(), other], &[], &Aliases::new()).is_err());
+        assert_eq!(aliases(&db).unwrap(), map);
+        assert_eq!(query_all(&db).unwrap(), vec![sample()]);
+        let g = generation(&db).unwrap();
+        assert_eq!(g.revision, 1);
+        assert_eq!(g.stale, vec!["mas"]);
+    }
     #[test]
     fn rebuild_then_query_roundtrips() {
         let conn = open(":memory:").unwrap();

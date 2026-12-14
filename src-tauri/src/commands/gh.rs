@@ -1,13 +1,16 @@
 //! GitHub commands: device-flow auth, status, and stars/README browsing.
 //!
-//! All gh_* commands hit the network via curl — async + spawn_blocking so they
+//! All gh_* commands hit the network via native HTTPS — async + spawn_blocking so they
 //! never block the webview thread (list_stars paginates ≤20× and would beachball).
 
 use crate::gh;
 
 #[tauri::command]
-pub(crate) async fn gh_device_start(client_id: String) -> Result<gh::DeviceCode, String> {
-    tauri::async_runtime::spawn_blocking(move || gh::device_start(&client_id))
+pub(crate) async fn gh_device_start(
+    client_id: String,
+    write_stars: bool,
+) -> Result<gh::DeviceCode, String> {
+    tauri::async_runtime::spawn_blocking(move || gh::device_start(&client_id, write_stars))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -25,14 +28,10 @@ pub(crate) async fn gh_device_poll(
 }
 
 #[tauri::command]
-pub(crate) async fn gh_status() -> gh::GithubStatus {
+pub(crate) async fn gh_status() -> Result<gh::GithubStatus, String> {
     tauri::async_runtime::spawn_blocking(gh::status)
         .await
-        .unwrap_or(gh::GithubStatus {
-            connected: false,
-            login: None,
-            avatar_url: None,
-        })
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -41,10 +40,10 @@ pub(crate) fn gh_disconnect() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) async fn gh_list_stars() -> Vec<gh::Repo> {
-    tauri::async_runtime::spawn_blocking(|| gh::list_stars().unwrap_or_default())
+pub(crate) async fn gh_list_stars() -> Result<Vec<gh::Repo>, String> {
+    tauri::async_runtime::spawn_blocking(gh::list_stars)
         .await
-        .unwrap_or_default()
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

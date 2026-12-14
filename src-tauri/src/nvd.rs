@@ -1,6 +1,6 @@
 use crate::item::Item;
 use crate::security::{severity_of, SecurityFinding, VulnInfo};
-use std::process::Command;
+use crate::{report::Report, services};
 
 /// brew/cask only: normalized NVD product guess (name minus @suffix, lowercased).
 pub fn nvd_product(item: &Item) -> Option<String> {
@@ -30,7 +30,10 @@ pub fn build_match_string(product: &str, version: &str) -> String {
 // ---- NVD CVE API 2.0 response ----
 #[derive(serde::Deserialize)]
 struct NvdResp {
-    #[serde(default)]
+    #[serde(rename = "totalResults")]
+    total: usize,
+    #[serde(rename = "startIndex")]
+    start: usize,
     vulnerabilities: Vec<NvdItem>,
 }
 #[derive(serde::Deserialize)]
@@ -68,12 +71,15 @@ struct NvdCvss {
     base_severity: Option<String>,
 }
 
-pub fn parse_nvd_cves(json: &str) -> Vec<VulnInfo> {
-    let r: NvdResp = match serde_json::from_str(json) {
-        Ok(r) => r,
-        Err(_) => return vec![],
-    };
-    r.vulnerabilities
+pub fn parse_nvd_cves(json: &str) -> Result<Vec<VulnInfo>, String> {
+    let r: NvdResp = serde_json::from_str(json).map_err(|_| "Invalid NVD response")?;
+    if r.start != 0
+        || r.total != r.vulnerabilities.len()
+        || r.vulnerabilities.iter().any(|v| v.cve.id.trim().is_empty())
+    {
+        return Err("Incomplete NVD response".into());
+    }
+    Ok(r.vulnerabilities
         .into_iter()
         .map(|it| {
             let cve = it.cve;
@@ -100,65 +106,62 @@ pub fn parse_nvd_cves(json: &str) -> Vec<VulnInfo> {
                 url,
             }
         })
-        .collect()
+        .collect())
 }
-
-fn curl_get_key(url: &str, key: &str) -> Option<String> {
-    let out = Command::new("curl")
-        .args([
-            "-s",
-            "--max-time",
-            "25",
-            "-H",
-            &format!("apiKey: {key}"),
-            url,
-        ])
-        .output()
-        .ok()?;
-    if out.status.success() {
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        None
-    }
-}
-
-/// One request per brew/cask item with a version, paced to stay under the NVD rate limit.
-pub fn scan<F: Fn(usize, usize)>(
+pub fn scan(
     items: &[Item],
     api_key: &str,
-    progress: F,
-) -> Vec<SecurityFinding> {
-    let targets: Vec<(&Item, String, String)> = items
+    cancelled: &std::sync::atomic::AtomicBool,
+    progress: impl Fn(usize, usize),
+) -> Result<Report<SecurityFinding>, String> {
+    let client = services::client()?;
+    let mut report = Report::new(items.len());
+    let targets: Vec<_> = items
         .iter()
         .filter_map(|it| {
-            let p = nvd_product(it)?;
-            let v = it.version.as_deref().filter(|s| !s.is_empty())?;
-            Some((it, p, v.to_string()))
+            Some((
+                it,
+                nvd_product(it)?,
+                it.version.as_ref().filter(|v| !v.is_empty())?,
+            ))
         })
         .collect();
     let total = targets.len();
-    let mut out = Vec::new();
-    for (done, (item, product, version)) in targets.iter().enumerate() {
-        let url = format!(
-            "https://services.nvd.nist.gov/rest/json/cves/2.0?virtualMatchString={}",
-            build_match_string(product, version)
-        );
-        if let Some(json) = curl_get_key(&url, api_key) {
-            let vulns = parse_nvd_cves(&json);
-            if !vulns.is_empty() {
-                out.push(SecurityFinding {
-                    item_id: item.id.clone(),
-                    package: product.clone(),
-                    version: version.clone(),
-                    ecosystem: "Homebrew (NVD)".into(),
-                    vulns,
-                });
+    report.skipped = items.len() - total;
+    for (i, (it, package, version)) in targets.into_iter().enumerate() {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(700));
+        }
+        if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+            return Err("Cancelled".into());
+        }
+        let mut url =
+            reqwest::Url::parse("https://services.nvd.nist.gov/rest/json/cves/2.0").unwrap();
+        url.query_pairs_mut()
+            .append_pair("virtualMatchString", &build_match_string(&package, version));
+        match services::text(client.get(url).header("apiKey", api_key))
+            .and_then(|s| parse_nvd_cves(&s))
+        {
+            Ok(vulns) => {
+                report.checked += 1;
+                if !vulns.is_empty() {
+                    report.rows.push(SecurityFinding {
+                        item_id: it.id.clone(),
+                        package,
+                        version: version.clone(),
+                        ecosystem: "Homebrew (NVD)".into(),
+                        vulns,
+                    });
+                }
+            }
+            Err(e) => {
+                report.errors.push(format!("NVD stopped at {package}. {e}"));
+                break;
             }
         }
-        progress(done + 1, total);
-        std::thread::sleep(std::time::Duration::from_millis(700));
+        progress(i + 1, total);
     }
-    out
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -199,13 +202,21 @@ mod tests {
     }
     #[test]
     fn parse_nvd_extracts_fields_and_skips_garbage() {
-        let json = r#"{"vulnerabilities":[{"cve":{"id":"CVE-2023-1","descriptions":[{"lang":"es","value":"x"},{"lang":"en","value":"Buffer overflow in foo"}],"metrics":{"cvssMetricV31":[{"cvssData":{"baseSeverity":"HIGH"}}]}}}]}"#;
-        let v = parse_nvd_cves(json);
+        let json = r#"{"totalResults":1,"startIndex":0,"vulnerabilities":[{"cve":{"id":"CVE-2023-1","descriptions":[{"lang":"es","value":"x"},{"lang":"en","value":"Buffer overflow in foo"}],"metrics":{"cvssMetricV31":[{"cvssData":{"baseSeverity":"HIGH"}}]}}}]}"#;
+        let v = parse_nvd_cves(json).unwrap();
         assert_eq!(v.len(), 1);
         assert_eq!(v[0].id, "CVE-2023-1");
         assert_eq!(v[0].summary, "Buffer overflow in foo");
         assert_eq!(v[0].severity, "HIGH");
         assert_eq!(v[0].url, "https://nvd.nist.gov/vuln/detail/CVE-2023-1");
-        assert!(parse_nvd_cves("garbage").is_empty());
+        assert!(parse_nvd_cves("garbage").is_err());
+        assert!(
+            parse_nvd_cves(r#"{"totalResults":2,"startIndex":0,"vulnerabilities":[]}"#).is_err()
+        );
+        assert!(
+            parse_nvd_cves(r#"{"totalResults":0,"startIndex":0,"vulnerabilities":[]}"#)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

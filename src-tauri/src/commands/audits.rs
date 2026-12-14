@@ -1,73 +1,97 @@
 //! Audit commands: updates, disk usage, doctor, dependency checks.
 
 use super::{db_path, Progress};
-use crate::{deps, disk, doctor, store, updates};
+use crate::{deps, disk, doctor, updates};
 use tauri::Emitter;
 
-#[derive(Clone, serde::Serialize)]
-struct UpdateProgress {
-    source: String,
-    status: String,
-    count: usize,
-}
-
 #[tauri::command]
-pub(crate) async fn check_updates(app: tauri::AppHandle) -> Vec<updates::Update> {
+pub(crate) async fn check_updates(
+    app: tauri::AppHandle,
+    job_id: String,
+) -> Result<crate::report::Report<updates::Update>, String> {
     use tauri::async_runtime::spawn_blocking;
-
-    fn source(
-        app: tauri::AppHandle,
-        name: &'static str,
-        f: fn() -> Vec<updates::Update>,
-    ) -> tauri::async_runtime::JoinHandle<Vec<updates::Update>> {
-        spawn_blocking(move || {
-            let _ = app.emit(
-                "updates-progress",
-                UpdateProgress {
-                    source: name.into(),
-                    status: "checking".into(),
-                    count: 0,
-                },
-            );
-            let v = f();
-            let _ = app.emit(
-                "updates-progress",
-                UpdateProgress {
-                    source: name.into(),
-                    status: "done".into(),
-                    count: v.len(),
-                },
-            );
-            v
-        })
-    }
-
-    // all three start immediately (concurrent on the blocking pool)
-    let handles = [
-        source(app.clone(), "brew", updates::check_brew),
-        source(app.clone(), "npm", updates::check_npm),
-        source(app.clone(), "mas", updates::check_mas),
-    ];
-    let mut out = Vec::new();
-    for h in handles {
-        if let Ok(v) = h.await {
-            out.extend(v);
+    let path = db_path(&app);
+    let work = crate::jobs::Job::new(job_id)?;
+    let (generation, items) = crate::report::snapshot(&path)?;
+    let mut jobs = Vec::new();
+    let mut skipped = 0;
+    for manager in ["brew", "npm", "mas"] {
+        if items
+            .iter()
+            .any(|it| it.provider() == manager || (manager == "brew" && it.provider() == "cask"))
+        {
+            if generation.stale.iter().any(|s| s == manager) {
+                skipped += 1;
+                continue;
+            }
+            let flag = work.flag.clone();
+            jobs.push((
+                manager,
+                spawn_blocking(move || updates::check(manager, &flag)),
+            ));
         }
     }
-    out
+    let mut report = crate::report::Report::new(jobs.len() + skipped);
+    report.skipped = skipped;
+    for (manager, job) in jobs {
+        match job
+            .await
+            .map_err(|_| String::from("interrupted"))
+            .and_then(|v| v)
+        {
+            Ok(mut rows) => {
+                report.checked += 1;
+                let before = rows.len();
+                rows.retain(|row| {
+                    items.iter().any(|it| {
+                        it.id == row.id
+                            && (it.provider() == manager
+                                || (manager == "brew" && it.provider() == "cask"))
+                    })
+                });
+                if before != rows.len() {
+                    report.errors.push(format!(
+                        "{manager} returned unknown items. Refresh inventory."
+                    ));
+                }
+                report.rows.extend(rows)
+            }
+            Err(e) => report.errors.push(format!("{manager} • {e}")),
+        }
+    }
+    work.check()?;
+    Ok(report.at_revision(&generation))
 }
 
 #[tauri::command]
-pub(crate) async fn analyze_disk(app: tauri::AppHandle) -> Result<Vec<disk::DiskInfo>, String> {
+pub(crate) async fn analyze_disk(
+    app: tauri::AppHandle,
+    job_id: String,
+) -> Result<crate::report::Report<disk::DiskInfo>, String> {
     let path = db_path(&app);
+    let work = crate::jobs::Job::new(job_id)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = store::open(&path).map_err(|e| e.to_string())?;
-        let items = store::query_all(&conn).map_err(|e| e.to_string())?;
-        let app2 = app.clone();
-        let infos = disk::analyze(&items, move |done, total| {
-            let _ = app2.emit("disk-progress", Progress { done, total });
-        });
-        Ok(infos)
+        let (generation, items) = crate::report::snapshot(&path)?;
+        let mut report = crate::report::Report::new(items.len());
+        report.rows = work.run(|flag| {
+            Ok(disk::analyze(&items, flag, |done, total| {
+                let _ = app.emit(
+                    "disk-progress",
+                    Progress {
+                        job_id: &work.id,
+                        done,
+                        total,
+                    },
+                );
+            }))
+        })?;
+        report.checked = report
+            .rows
+            .iter()
+            .filter(|row| row.size_bytes.is_some())
+            .count();
+        report.skipped = items.len() - report.checked;
+        Ok(report.at_revision(&generation))
     })
     .await
     .map_err(|e| e.to_string())?

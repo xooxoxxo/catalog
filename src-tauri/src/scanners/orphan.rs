@@ -95,17 +95,20 @@ fn is_executable(path: &Path) -> bool {
 
 /// Enumerate executables across $PATH dirs (skipping system dirs entirely), pairing each
 /// with its canonical path, then diff against `claimed`.
-pub fn scan(claimed: &HashSet<String>) -> Vec<Item> {
-    let path_var = std::env::var("PATH").unwrap_or_default();
+pub fn scan(claimed: &HashSet<String>) -> Result<Vec<Item>, String> {
+    let path_var = crate::scanners::dev_path();
     let mut execs: Vec<(String, String)> = Vec::new();
     for dir in path_var
         .split(':')
         .filter(|d| !d.is_empty() && !is_system(d))
     {
-        let Ok(rd) = std::fs::read_dir(dir) else {
-            continue;
+        let rd = match std::fs::read_dir(dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.to_string()),
         };
-        for entry in rd.filter_map(|e| e.ok()) {
+        for entry in rd {
+            let entry = entry.map_err(|e| e.to_string())?;
             let p = entry.path();
             if is_executable(&p) {
                 let disp = p.to_string_lossy().into_owned();
@@ -117,7 +120,7 @@ pub fn scan(claimed: &HashSet<String>) -> Vec<Item> {
         }
     }
     let prefixes = manager_prefixes();
-    find_orphans(&execs, claimed, &prefixes)
+    Ok(find_orphans(&execs, claimed, &prefixes))
 }
 
 #[cfg(test)]

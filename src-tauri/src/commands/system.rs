@@ -1,10 +1,14 @@
-//! OS integration commands: URLs, man pages, Finder, clipboard, Terminal, export.
+//! OS integration commands: URLs, man pages, Finder, clipboard, export.
 
 use crate::{export, sys};
 
 #[tauri::command]
 pub(crate) fn open_url(url: String) -> Result<(), String> {
-    sys::open_url(&url)
+    let dest = reqwest::Url::parse(&url).map_err(|_| "Invalid web address")?;
+    if !matches!(dest.scheme(), "https" | "http") || dest.host().is_none() {
+        return Err("Only web links can be opened".into());
+    }
+    sys::open_url(dest.as_str())
 }
 
 #[tauri::command]
@@ -28,31 +32,29 @@ pub(crate) fn copy_text(text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub(crate) fn save_export(files: Vec<export::ExportFile>) -> Result<String, String> {
-    export::save(&files)
+pub(crate) fn preview_export(parent: String, folder: String) -> Result<String, String> {
+    export::destination(std::path::Path::new(&parent), &folder)
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Hand a generated script off to Terminal.app: write it to a temp .sh and `open` it.
-/// Runs in a real login shell (full PATH, can prompt for sudo) — output is visible to
-/// the user. catalog itself never mutates the system; the user explicitly clicks Run.
 #[tauri::command]
-pub(crate) fn run_in_terminal(script: String) -> Result<(), String> {
-    use std::io::Write;
-    use std::os::unix::fs::PermissionsExt;
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let path = std::env::temp_dir().join(format!("catalog-run-{ts}.sh"));
-    let mut f = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-    f.write_all(format!("#!/usr/bin/env bash\n{script}\n").as_bytes())
-        .map_err(|e| e.to_string())?;
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| e.to_string())?;
-    std::process::Command::new("open")
-        .args(["-a", "Terminal"])
-        .arg(&path)
-        .status()
-        .map_err(|e| format!("failed to open Terminal: {e}"))?;
-    Ok(())
+pub(crate) fn save_export(
+    parent: String,
+    folder: String,
+    files: Vec<export::ExportFile>,
+) -> Result<String, String> {
+    export::save(std::path::Path::new(&parent), &folder, &files)
+}
+
+#[tauri::command]
+pub(crate) fn open_application(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    let db = crate::store::open(&super::db_path(&app)).map_err(|e| e.to_string())?;
+    let item = crate::store::get(&db, &id)
+        .map_err(|e| e.to_string())?
+        .ok_or("Unknown item")?;
+    let path = item
+        .exec_path
+        .filter(|p| item.source == "app" && p.starts_with('/') && p.ends_with(".app"))
+        .ok_or("Not a local application")?;
+    sys::open_url(&path)
 }

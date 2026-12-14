@@ -18,6 +18,7 @@
   border: 1px solid var(--line2); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
 .item-row .list-tag.more { color: var(--text-2); }
 .row-hidden { opacity: 0.45; }
+.item-row .star { width:100%; min-height:18px; }
 .star { cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--text-3);
   border: 0; background: transparent; padding: 0; font: inherit; }
 .star.on { color: var(--accent); }

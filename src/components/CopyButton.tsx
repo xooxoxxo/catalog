@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { invoke } from "@tauri-apps/api/core";
 import { Copy, Check } from "@phosphor-icons/react";
 
@@ -14,13 +15,19 @@ export function CopyButton({ text, title = "Copy" }: { text: string; title?: str
   }, [done]);
 
   const onClick = (e: React.MouseEvent<HTMLButtonElement>) => {
-    invoke("copy_text", { text }).catch(() => {});
-    setDone(true);
-    e.currentTarget.blur(); // don't let focus keep the hover-reveal button visible after the row loses hover
+    invoke("copy_text", { text })
+      .then(() => setDone(true))
+      .catch((e) => toast.error(String(e)));
+    if (e.detail > 0) e.currentTarget.blur();
   };
 
   return (
-    <button className={`copy-btn ${done ? "done" : ""}`} onClick={onClick} title={done ? "Copied" : title} aria-label={title}>
+    <button
+      className={`copy-btn ${done ? "done" : ""}`}
+      onClick={onClick}
+      title={done ? "Copied" : title}
+      aria-label={title}
+    >
       {done ? <Check size={14} weight="bold" /> : <Copy size={14} />}
     </button>
   );

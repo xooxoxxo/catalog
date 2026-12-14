@@ -29,6 +29,7 @@ export function DependencyView({ deps, onlyMissing = false }: { deps: Dep[]; onl
               : <XCircle weight="fill" size={18} className="dep-miss" />}
             <div className="dep-main">
               <div className="dep-name"><span className="mono">{d.name}</span> <span className="dep-powers">{d.powers}</span></div>
+              {d.executable && <div className="mono">{d.executable}</div>}
               {!d.present && <div className="dep-install">install: <span className="mono">{d.install}</span></div>}
             </div>
           </div>

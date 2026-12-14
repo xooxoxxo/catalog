@@ -35,7 +35,7 @@ export function StarsView({ items, repos, starred, loading, connected, onRefresh
     <>
       <div className="search">
         <MagnifyingGlass size={16} weight="bold" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="filter stars…"
+        <input aria-label="Filter starred repositories" value={q} onChange={(e) => setQ(e.target.value)} placeholder="filter stars…"
           autoCorrect="off" autoCapitalize="off" autoComplete="off" spellCheck={false} />
         {repos.length > 0 && (
           <span className="count">{needle ? `${shown.length} / ${repos.length}` : repos.length} starred</span>
@@ -55,7 +55,7 @@ export function StarsView({ items, repos, starred, loading, connected, onRefresh
           const isOn = starred.has(r.full_name);
           return (
             <div key={r.full_name} className="star-row">
-              <img className="star-avatar" src={`https://github.com/${r.owner}.png?size=40`} alt="" />
+              {r.avatar_url && <img className="star-avatar" src={r.avatar_url} loading="lazy" alt="" />}
               <div className="star-main">
                 <div className="star-name"><b>{r.owner}/{r.name}</b>{installed && <span className="star-inst">installed</span>}</div>
                 {r.description && <div className="star-desc">{r.description}</div>}

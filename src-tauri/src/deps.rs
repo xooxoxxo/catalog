@@ -1,15 +1,16 @@
 use serde::Serialize;
-use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Dep {
     pub name: String,
     pub present: bool,
+    pub executable: Option<String>,
     pub powers: String,
     pub install: String,
 }
 
 /// which-style: is `tool` a file in any of `dirs`? `exists` is injected for testing.
+#[cfg(test)]
 pub fn found_in(tool: &str, dirs: &[&str], exists: impl Fn(&str) -> bool) -> bool {
     dirs.iter().any(|d| exists(&format!("{d}/{tool}")))
 }
@@ -38,13 +39,12 @@ const TOOLS: &[(&str, &str, &str)] = &[
 ];
 
 pub fn check_deps() -> Vec<Dep> {
-    let path = crate::scanners::dev_path();
-    let dirs: Vec<&str> = path.split(':').collect();
     TOOLS
         .iter()
         .map(|(name, powers, install)| Dep {
             name: (*name).to_string(),
-            present: found_in(name, &dirs, |p| Path::new(p).is_file()),
+            present: crate::scanners::resolve(name).is_some(),
+            executable: crate::scanners::resolve(name),
             powers: (*powers).to_string(),
             install: (*install).to_string(),
         })

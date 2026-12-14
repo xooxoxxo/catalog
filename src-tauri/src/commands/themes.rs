@@ -5,7 +5,10 @@ use super::PendingFiles;
 use crate::{config, themes};
 
 #[tauri::command]
-pub(crate) fn list_themes() -> Vec<themes::Theme> {
+pub(crate) fn list_themes() -> Result<Vec<themes::Theme>, String> {
+    if crate::smoke_mode() {
+        return Ok(vec![]);
+    }
     themes::list()
 }
 
@@ -31,9 +34,11 @@ pub(crate) fn read_theme_file(path: String) -> Result<String, String> {
 
 #[tauri::command]
 pub(crate) fn set_active_theme(_app: tauri::AppHandle, id: String) -> Result<(), String> {
-    let mut cfg = config::load_from(&config::config_path());
-    cfg.active_theme = id;
-    config::save_to(&config::config_path(), &cfg)
+    config::edit(|cfg| {
+        cfg.active_theme = id;
+        Ok(())
+    })
+    .map(|_| ())
 }
 
 #[tauri::command]

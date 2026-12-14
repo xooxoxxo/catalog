@@ -1,4 +1,5 @@
-import { useState, useCallback } from "react";
+import { toast } from "sonner";
+import { useState, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Repo, GithubStatus } from "../types";
 
@@ -17,10 +18,26 @@ export function useGithub() {
   const [ghStatus, setGhStatus] = useState<GithubStatus | null>(null);
   const [ghStatusLoaded, setGhStatusLoaded] = useState(false);
 
-  const loadGhStatus = useCallback(async () => {
+  const revision = useRef(0);
+  const [starsError, setStarsError] = useState("");
+  const loadGhStatus = useCallback(async (reset = false) => {
+    if (reset) {
+      revision.current++;
+      setStars([]);
+      setStarred(new Set());
+      setStarsLoaded(false);
+      setStarsLoading(false);
+      setReadmeRepo(null);
+      setGhStatus(null);
+      setStarsError("");
+    }
+    const id = revision.current;
     try {
-      setGhStatus(await invoke<GithubStatus>("gh_status"));
-    } catch {
+      const status = await invoke<GithubStatus>("gh_status");
+      if (id === revision.current) setGhStatus(status);
+    } catch (e) {
+      if (id !== revision.current) return;
+      toast.error(String(e));
       setGhStatus({ connected: false, login: null, avatar_url: null });
     } finally {
       setGhStatusLoaded(true);
@@ -28,21 +45,27 @@ export function useGithub() {
   }, []);
 
   const loadStars = useCallback(async () => {
+    const id = revision.current;
+    setStarsError("");
     setStarsLoading(true);
     try {
       const r = await invoke<Repo[]>("gh_list_stars");
+      if (id !== revision.current) return;
       setStars(r);
       setStarred(new Set(r.map((x) => x.full_name)));
-    } catch {
-      setStars([]);
+    } catch (e) {
+      if (id === revision.current) setStarsError(String(e));
     } finally {
-      setStarsLoading(false);
-      setStarsLoaded(true);
+      if (id === revision.current) {
+        setStarsLoading(false);
+        setStarsLoaded(true);
+      }
     }
   }, []);
 
   const toggleStar = useCallback(
     async (r: Repo) => {
+      const id = revision.current;
       const on = starred.has(r.full_name);
       setStarred((prev) => {
         const n = new Set(prev);
@@ -51,7 +74,9 @@ export function useGithub() {
       });
       try {
         await invoke(on ? "gh_unstar" : "gh_star", { owner: r.owner, repo: r.name });
-      } catch {
+      } catch (e) {
+        if (id !== revision.current) return;
+        toast.error(String(e) + " · Check whether starring access is enabled.");
         // revert + re-verify the connection (token may have been revoked)
         setStarred((prev) => {
           const n = new Set(prev);
@@ -72,6 +97,7 @@ export function useGithub() {
     starred,
     starsLoaded,
     starsLoading,
+    starsError,
     loadStars,
     toggleStar,
     readmeRepo,

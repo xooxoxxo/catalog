@@ -13,7 +13,7 @@ import GithubVisual from "../components/GithubVisual.astro";
 import Faq from "../components/Faq.astro";
 import Footer from "../components/Footer.astro";
 import { fetchStarCount } from "../lib/stars";
-import { STAR_FLOOR, SITE_URL, REPO_URL, RELEASES_LATEST_URL, XO_URL } from "../config";
+import { STAR_FLOOR, SITE_URL, REPO_URL, INSTALL, XO_URL } from "../config";
 
 const stars = (await fetchStarCount({ token: process.env.GITHUB_TOKEN })) ?? STAR_FLOOR;
 
@@ -26,23 +26,17 @@ const softwareLd = {
   description:
     "Catalog indexes every tool on your Mac across every package manager, with AI descriptions, CVE scanning, updates, disk and dependency audits, and a keyboard-first UI.",
   url: SITE_URL,
-  downloadUrl: RELEASES_LATEST_URL,
+  ...INSTALL.metadata,
   license: "https://opensource.org/licenses/MIT",
   offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
   author: { "@type": "Organization", name: "xo.vision", url: XO_URL },
   sameAs: [REPO_URL],
 };
-const faqs = [
-  ["Is catalog free?", "Yes. It's free and open source under the MIT license."],
-  ["What do I need to run it?", "A Mac. catalog is a native macOS desktop app built with Tauri."],
-  ["Which package managers does it scan?", "Homebrew, Cargo, npm, pipx, uv, Go, Bun and the Mac App Store."],
-  ["Does it send my data anywhere?", "No. Your catalog lives locally; the only network calls are ones you opt into (CVE lookups, GitHub, and the AI describe step you configure)."],
-  ["Do I need an API key for the AI descriptions?", "No keys are baked in. You bring your own provider: the claude or codex CLIs, a local ollama model, or any custom command."],
-];
+import { faqs } from "../lib/faq";
 const faqLd = {
   "@context": "https://schema.org",
   "@type": "FAQPage",
-  mainEntity: faqs.map(([q, a]) => ({
+  mainEntity: faqs.map(({q, a}) => ({
     "@type": "Question",
     name: q,
     acceptedAnswer: { "@type": "Answer", text: a },

@@ -23,17 +23,7 @@ pub fn parse_go_bins(names: &[String], bin_dir: &str) -> Vec<Item> {
 pub fn scan() -> Result<Vec<Item>, String> {
     let output = super::read_manager("go", &["env", "-json", "GOBIN", "GOPATH"])?;
     let env: serde_json::Value = serde_json::from_str(&output).map_err(|e| e.to_string())?;
-    let dirs = match env["GOBIN"].as_str().filter(|v| !v.is_empty()) {
-        Some(dir) => vec![PathBuf::from(dir)],
-        None => std::env::split_paths(
-            env["GOPATH"]
-                .as_str()
-                .filter(|v| !v.is_empty())
-                .ok_or("missing GOPATH")?,
-        )
-        .map(|p| p.join("bin"))
-        .collect(),
-    };
+    let dirs = bin_dirs(&env)?;
     let mut result = Vec::new();
     for dir in dirs {
         let entries = match std::fs::read_dir(&dir) {
@@ -52,10 +42,39 @@ pub fn scan() -> Result<Vec<Item>, String> {
     }
     Ok(result)
 }
+fn bin_dirs(env: &serde_json::Value) -> Result<Vec<PathBuf>, String> {
+    let dirs = match env["GOBIN"].as_str().filter(|v| !v.is_empty()) {
+        Some(dir) => vec![PathBuf::from(dir)],
+        None => std::env::split_paths(
+            env["GOPATH"]
+                .as_str()
+                .filter(|v| !v.is_empty())
+                .ok_or("missing GOPATH")?,
+        )
+        .map(|p| p.join("bin"))
+        .collect(),
+    };
+    if dirs.iter().any(|d| !d.is_absolute()) {
+        return Err("Expected absolute Go tool roots".into());
+    }
+    Ok(dirs)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn respects_alternate_go_roots() {
+        let mut env = serde_json::json!({"GOPATH":"/a:/b","GOBIN":"/overridden"});
+        assert_eq!(bin_dirs(&env).unwrap(), vec![PathBuf::from("/overridden")]);
+        env["GOBIN"] = "".into();
+        assert_eq!(
+            bin_dirs(&env).unwrap(),
+            vec![PathBuf::from("/a/bin"), PathBuf::from("/b/bin")]
+        );
+        env["GOPATH"] = "".into();
+        assert!(bin_dirs(&env).is_err());
+    }
     #[test]
     fn maps_names_to_items() {
         let names = vec!["gopls".to_string(), "dlv".to_string()];

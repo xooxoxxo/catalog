@@ -52,6 +52,7 @@ pub fn run() {
             commands::audits::check_updates,
             commands::audits::run_doctor,
             commands::audits::analyze_disk,
+            commands::system::preview_export,
             commands::system::save_export,
             commands::security::scan_security,
             commands::audits::check_deps,

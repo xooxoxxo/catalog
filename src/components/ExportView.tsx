@@ -22,6 +22,8 @@ export function ExportView({ items }: { items: EnrichedItem[] }) {
     "sbom.cdx.json": string;
     "manifest.json": string;
   }>(null);
+  const [destination, setDestination] = useState<{ parent: string; path: string; folder: string } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [savedDir, setSavedDir] = useState<string | null>(null);
 
   const m: Record<string, EnrichedItem[]> = {};
@@ -31,6 +33,7 @@ export function ExportView({ items }: { items: EnrichedItem[] }) {
   const setSel = (next: Set<string>) => {
     setSelected(next);
     setGen(null);
+    setDestination(null);
     setSavedDir(null);
   };
   const toggle = (id: string) => {
@@ -52,6 +55,7 @@ export function ExportView({ items }: { items: EnrichedItem[] }) {
     const sel = items.filter((i) => selected.has(i.id));
     const date = new Date().toISOString().slice(0, 10);
     setFolder("catalog-" + new Date().toISOString().replace(/[^0-9]/g, ""));
+    setDestination(null);
     setSavedDir(null);
     setGen({
       "manifest.json": JSON.stringify(
@@ -76,8 +80,21 @@ export function ExportView({ items }: { items: EnrichedItem[] }) {
     });
   };
 
+  const choose = async () => {
+    setDestination(null);
+    try {
+      const parent = await pickFolder({ directory: true, multiple: false, title: "Choose a location for " + folder });
+      if (!parent) return;
+      const path = await invoke<string>("preview_export", { parent, folder });
+      setDestination({ parent, folder, path });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
   const save = async () => {
-    if (!gen) return;
+    if (!gen || saving || !destination || destination.folder !== folder) return;
+    const { parent } = destination;
+    setSaving(true);
     const files: ExportFile[] = [
       { name: "manifest.json", content: gen["manifest.json"], executable: false },
       { name: "Brewfile", content: gen.Brewfile, executable: false },
@@ -86,17 +103,14 @@ export function ExportView({ items }: { items: EnrichedItem[] }) {
       { name: "sbom.cdx.json", content: gen["sbom.cdx.json"], executable: false },
     ];
     try {
-      const parent = await pickFolder({
-        directory: true,
-        multiple: false,
-        title: "Save " + folder + " in this folder · existing snapshots are preserved",
-      });
-      if (!parent) return;
       const dir = await invoke<string>("save_export", { files, parent, folder });
+      setDestination(null);
       setSavedDir(dir);
       invoke("reveal_in_finder", { path: dir }).catch(() => {});
     } catch (e) {
       toast.error(String(e));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -182,9 +196,19 @@ export function ExportView({ items }: { items: EnrichedItem[] }) {
             </div>
           ))}
           <div className="exp-save">
-            <button className="tbtn accent" onClick={save}>
-              Choose folder for {folder}
-            </button>
+            {!savedDir && (
+              <button className="tbtn accent" disabled={saving} onClick={choose}>
+                {destination ? "Change folder" : "Choose folder for " + folder}
+              </button>
+            )}
+            {destination?.folder === folder && (
+              <div className="coverage">
+                <span>Five new files in {destination.path}</span>
+                <button className="tbtn accent" disabled={saving} onClick={save}>
+                  {saving ? "Saving…" : "Save snapshot"}
+                </button>
+              </div>
+            )}
             {savedDir && <span className="status">Saved to {savedDir}</span>}
           </div>
         </div>

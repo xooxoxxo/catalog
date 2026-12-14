@@ -13,7 +13,7 @@ const NAMES: [&str; 5] = [
     "manifest.json",
 ];
 
-pub fn save(parent: &Path, folder: &str, files: &[ExportFile]) -> Result<String, String> {
+pub fn destination(parent: &Path, folder: &str) -> Result<std::path::PathBuf, String> {
     if !parent.is_absolute()
         || !parent.is_dir()
         || !folder.starts_with("catalog-")
@@ -23,16 +23,25 @@ pub fn save(parent: &Path, folder: &str, files: &[ExportFile]) -> Result<String,
     {
         return Err("Select a valid export directory".into());
     }
+    let path = parent.join(folder);
+    match std::fs::symlink_metadata(&path) {
+        Ok(_) => Err(
+            "This snapshot already exists. Choose another folder or generate a new snapshot."
+                .into(),
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(path),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+pub fn save(parent: &Path, folder: &str, files: &[ExportFile]) -> Result<String, String> {
+    let path = destination(parent, folder)?;
     if files.len() != NAMES.len()
         || !NAMES
             .iter()
             .all(|name| files.iter().any(|f| f.name == *name))
     {
         return Err("Incomplete export set".into());
-    }
-    let path = parent.join(folder);
-    if path.try_exists().map_err(|e| e.to_string())? {
-        return Err("This snapshot already exists. Generate a new snapshot.".into());
     }
     let stage = tempfile::Builder::new()
         .prefix(".catalog-")
@@ -46,12 +55,24 @@ pub fn save(parent: &Path, folder: &str, files: &[ExportFile]) -> Result<String,
             .and_then(|_| handle.sync_all())
             .map_err(|e| e.to_string())?;
     }
+    destination(parent, folder)?;
     std::fs::rename(stage.path(), &path).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_writes_nothing_and_a_later_collision_blocks_publication() {
+        let d = tempfile::tempdir().unwrap();
+        let path = destination(d.path(), "catalog-next").unwrap();
+        assert!(!path.exists());
+        std::fs::create_dir(&path).unwrap();
+        assert!(destination(d.path(), "catalog-next").is_err());
+        assert!(destination(d.path(), "catalog-../outside").is_err());
+        std::os::unix::fs::symlink("missing", d.path().join("catalog-broken")).unwrap();
+        assert!(destination(d.path(), "catalog-broken").is_err());
+    }
     #[test]
     fn rejects_collisions_and_partial_snapshots() {
         let d = tempfile::tempdir().unwrap();

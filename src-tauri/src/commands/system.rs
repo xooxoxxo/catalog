@@ -32,6 +32,12 @@ pub(crate) fn copy_text(text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub(crate) fn preview_export(parent: String, folder: String) -> Result<String, String> {
+    export::destination(std::path::Path::new(&parent), &folder)
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
 pub(crate) fn save_export(
     parent: String,
     folder: String,

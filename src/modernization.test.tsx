@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
 import { Tooltip } from "@base-ui/react/tooltip";
+import { ExportView } from "./components/ExportView";
 import { UpdatesView } from "./components/UpdatesView";
 import { SecurityView } from "./components/SecurityView";
 import { Sheet } from "./components/Sheet";
@@ -18,6 +19,7 @@ import { buildSbom } from "./lib/exportFormats";
 import { createSearch, filterItems } from "./lib/filter";
 import App from "./App";
 const inv = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: async () => "/chosen" }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: inv }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 vi.mock("./lib/notify", () => ({ notify: vi.fn() }));
@@ -371,4 +373,21 @@ test("cached items remain available offline, even if manager detection fails", a
   } finally {
     offline.mockRestore();
   }
+});
+
+test("an export preview cannot write files or outlive a changed selection", async () => {
+  inv.mockImplementation(async (op) => (op === "preview_export" ? "/chosen/catalog-snapshot" : null));
+  await render(<ExportView items={[mas, bun]} />);
+  const click = async (label: string) =>
+    act(async () => {
+      Array.from(el.querySelectorAll("button"))
+        .find((b) => b.textContent?.trim().startsWith(label))!
+        .click();
+    });
+  await click("Generate");
+  await click("Choose folder");
+  expect(el.textContent).toContain("Five new files in /chosen/catalog-snapshot");
+  expect(inv.mock.calls.map((c) => c[0])).toEqual(["preview_export"]);
+  await click("None");
+  expect(el.textContent).not.toContain("Save snapshot");
 });

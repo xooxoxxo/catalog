@@ -147,3 +147,11 @@ Use the [feature request template](https://github.com/xooxoxxo/catalog/issues/ne
 - Check the [README](./README.md) for a product overview.
 - Open a discussion or ask in an issue if you're stuck — we're here to help.
 - See [DESIGN.md](./DESIGN.md) for deeper architectural context.
+
+## macOS distribution
+
+Check the proposed tag with `python3 scripts/check-version.py vX.Y.Z`. The app manifests and both lockfiles must match. The site's version is independent. CI checks the packaged desktop app on native Apple Silicon and Intel runners.
+
+For local qualification, set `APPLE_SIGNING_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to the name of a provisioned Keychain profile. Run `bash scripts/package-macos.sh vX.Y.Z` on an Apple Silicon Mac with Rosetta and both Rust targets. This sends the signed app and disk image to Apple for notarization and saves the verified disk image and SHA-256 file in `src-tauri/target/verified/`. The command creates no tag or GitHub release.
+
+For an approved local distribution, publish the exact verified files. Keep the repository variable `APPLE_SIGNING_IDENTITY` unset for this path. Setting that variable opts into a separate tag-triggered CI build that needs its own Apple credentials and creates a draft for review.

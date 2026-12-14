@@ -6,6 +6,8 @@ permissions:
   contents: write
 jobs:
   build:
+    # Locally signed releases use the exact approved DMG. Never rebuild them from a tag.
+    if: vars.APPLE_SIGNING_IDENTITY != ''
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -19,6 +21,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
       - name: Check release input
         run: |
           python3 scripts/check-version.py "$GITHUB_REF_NAME"

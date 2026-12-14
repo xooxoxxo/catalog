@@ -27,6 +27,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: node scripts/check-budget.mjs
+      - run: python3 scripts/check-version.py
       - name: Validate generated CycloneDX document
         run: |
           node scripts/check-sbom.mjs "$RUNNER_TEMP/sbom.json"
@@ -68,7 +69,15 @@ jobs:
         run: npm run build && node ../scripts/check-site.mjs
 
   rust:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -91,9 +100,12 @@ jobs:
         working-directory: src-tauri
 
       - name: Packaged WebView startup
+        env:
+          NATIVE_ARCH: ${{ matrix.arch }}
         run: |
+          test "$(uname -m)" = "$NATIVE_ARCH"
           npm run tauri build -- --ci --bundles app --no-sign
           app=src-tauri/target/release/bundle/macos/catalog.app
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
-          python3 scripts/smoke-macos.py "$app"
+          python3 scripts/smoke-macos.py "$app" "$NATIVE_ARCH"

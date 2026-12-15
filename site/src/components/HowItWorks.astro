@@ -55,4 +55,21 @@ const steps = [
   .how-n { display: block; font-size: 0.85rem; font-weight: 700; color: var(--accent); margin-bottom: 14px; }
   .how-step h3 { margin: 0 0 10px; }
   .how-step p { margin: 0; color: var(--text-2); max-width: 38ch; }
+  @media (max-width: 899px) {
+    .is-tracked .how-top { gap: 12px; }
+    .is-tracked .how-intro .lede { margin-block: 12px 0; }
+    .is-tracked .how-graphic { min-height: clamp(120px, 28svh, 280px); }
+    .is-tracked .how-steps { grid-template-columns: 1fr; margin-top: 18px; }
+    .is-tracked .how-step { grid-area: 1 / 1; padding-top: 16px; transition: opacity 200ms var(--ease-out), transform 280ms var(--ease-out); }
+    .is-tracked .how-step:not(.current) { opacity: 0; transform: translateY(12px); pointer-events: none; }
+    .is-tracked .how-n { float: left; line-height: 1.45rem; margin: 0 12px 0 0; }
+  }
+  @media (max-width: 899px) and (max-height: 640px) {
+    .is-tracked .how-graphic { min-height: 18svh; }
+    .is-tracked .how-steps { margin-top: 12px; }
+  }
+  @media (min-width: 900px) {
+    .is-tracked .how-step { transition: opacity 240ms var(--ease-out), transform 320ms var(--ease-out); }
+    .is-tracked .how-step:not(.played) { opacity: 0; transform: translateY(18px); }
+  }
 </style>

@@ -1,7 +1,7 @@
 ---
 const highlights = [
-  { label: "Model options.", desc: "Use Claude Code, Codex, a local Ollama model or a custom command." },
-  { label: "Data sent.", desc: "The model receives the name, version and source of each selected tool." },
+  { label: "Model options.", desc: "Use Claude Code, Codex, local Ollama or a custom command." },
+  { label: "Data sent.", desc: "The model gets each tool’s name, version and source." },
   { label: "Review.", desc: "Choose which descriptions and tags to save." },
 ];
 ---
@@ -10,7 +10,7 @@ const highlights = [
     <div class="container feat-grid">
       <div class="feat-copy">
         <h2>Optional AI descriptions</h2>
-        <p class="lede">Select one or more tools and click Describe to get suggested descriptions and tags.</p>
+        <p class="lede">Select tools and click Describe for suggested descriptions and tags.</p>
         <ul class="feat-list">
           {highlights.map((h) => (
             <li><span class="feat-dot" aria-hidden="true"></span><span><b>{h.label}</b> {h.desc}</span></li>
@@ -63,6 +63,10 @@ const highlights = [
   .dd-tags { display: flex; flex-wrap: wrap; gap: 7px; }
   .dd-tag { font-size: 11px; color: var(--accent); background: color-mix(in srgb, var(--accent) 13%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); border-radius: 999px; padding: 2px 10px; }
+  @media (max-width: 899px) and (max-height: 660px) {
+    .is-tracked .dd-head { padding: 8px 12px; }
+    .is-tracked .dd-body { padding: 12px; min-height: 0; }
+  }
   @media (max-width: 360px) {
     .dd-head { padding-inline: 12px; gap: 8px; }
     .dd-btn { padding-inline: 10px; }

@@ -77,23 +77,23 @@ const { kind } = Astro.props;
     :global(.check:nth-child(-n + 2)) .graphic { width: 110px; }
   }
   @media (prefers-reduced-motion: no-preference) {
-    :global(.played) .graphic { --start: var(--delay, 0ms); }
-    :global(.played) .scan { animation: sweep 600ms var(--ease-in-out) var(--start) backwards; }
-    :global(.played) .alert, :global(.played) .drive, :global(.played) .leaf {
+    :global(.is-tracked .current) .graphic { --start: 80ms; }
+    :global(.is-tracked .current) .scan { animation: sweep 600ms var(--ease-in-out) var(--start) backwards; }
+    :global(.is-tracked .current) .alert, :global(.is-tracked .current) .drive, :global(.is-tracked .current) .leaf {
       transform-box: fill-box;
       transform-origin: center;
       animation: appear 300ms var(--ease-out) calc(var(--start) + 360ms) backwards;
     }
-    :global(.played) .cycle, :global(.played) .meter {
+    :global(.is-tracked .current) .cycle, :global(.is-tracked .current) .meter {
       transform-origin: 50% 50%;
       animation: turn 750ms var(--ease-in-out) var(--start) backwards;
     }
-    :global(.played) .lift { animation: lift 600ms var(--ease-out) calc(var(--start) + 180ms) backwards; }
-    :global(.played) .trace, :global(.played) .branch {
+    :global(.is-tracked .current) .lift { animation: lift 600ms var(--ease-out) calc(var(--start) + 180ms) backwards; }
+    :global(.is-tracked .current) .trace, :global(.is-tracked .current) .branch {
       animation: reveal 600ms var(--ease-in-out) var(--start) backwards;
     }
-    :global(.played) .leaf:nth-of-type(2) { animation-delay: calc(var(--start) + 420ms); }
-    :global(.played) .missing { animation-delay: calc(var(--start) + 480ms); }
+    :global(.is-tracked .current) .leaf:nth-of-type(2) { animation-delay: calc(var(--start) + 420ms); }
+    :global(.is-tracked .current) .missing { animation-delay: calc(var(--start) + 480ms); }
     @keyframes sweep {
       0% { opacity: 0; transform: translateY(-30px); }
       30%, 70% { opacity: 1; }

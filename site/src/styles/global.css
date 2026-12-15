@@ -42,6 +42,42 @@ img, svg { display: block; }
 .feat-list li > span:last-child { color: var(--text-2); }
 .feat-list b { color: var(--text); font-weight: 600; }
 
+/* Native sticky keeps touch momentum and browser navigation intact. The track
+   uses a stable height as the browser bars slide, the stage follows the view. */
+[data-story] { --travel: 230svh; }
+[data-how] { --travel: 165svh; }
+[data-catalog-demo] { --travel: 135svh; }
+[data-describe-demo] { --travel: 165svh; }
+#checks { --travel: 265svh; }
+@media (max-width: 959px), (max-height: 679px) {
+  #checks { --travel: 375svh; }
+}
+section.is-tracked {
+  height: calc(100lvh + var(--travel));
+  padding-block: 0;
+}
+section.is-tracked > :first-child {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100dvh;
+  padding-block: calc(var(--nav-height) + 12px) 12px;
+}
+@media (max-width: 899px) {
+  .is-tracked .feat-grid { gap: 24px; }
+  .is-tracked .feat-copy .lede { margin-block: 12px 18px; }
+  .is-tracked .feat-list { gap: 9px; font-size: .9375rem; }
+}
+
+@media (max-width: 899px) and (max-height: 660px) {
+  .is-tracked .container { padding-inline: 16px; }
+  .is-tracked .feat-grid { gap: 14px; }
+  .is-tracked .feat-copy .lede { margin-block: 8px 12px; line-height: 1.35; }
+  .is-tracked .feat-list { gap: 6px; line-height: 1.35; }
+}
+
 /* Typography scale (weight + size contrast; never all-caps body) */
 h1, h2, h3 { margin: 0; letter-spacing: -0.025em; text-wrap: balance; font-weight: 700; }
 h1 { font-size: clamp(2.5rem, 6vw, 4rem); line-height: 1.02; }

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The website shows sample check results with replayable illustrations and a static option for reduced motion.
 - Updates now present commands for review and copying. Catalog no longer opens Terminal to run them.
 - GitHub browsing uses read access by default. Starring requires a separate opt-in.
 - Catalog migrates existing NVD keys to macOS Keychain and uses local inventory while offline.
@@ -38,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The description demo stays centered below the navigation bar as you scroll.
 - The website now separates the FAQ links and keeps spaces around both company links in the footer.
 - A failed check no longer appears as an empty successful result. Incomplete scans keep prior entries.
 - Interrupted writes and stale edits no longer silently replace saved annotations.

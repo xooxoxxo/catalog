@@ -29,4 +29,13 @@ for (const domain of ["xo.vision", "jovian.company"]) {
   assert.ok(footer.includes(`href="https://${domain}"`), `Missing link to ${domain}`);
 }
 assert.ok(footer.replace(/<[^>]+>/g, "").includes("Built by xo.vision, a division of jovian.company."));
-console.log("Install links, metadata, FAQ and footer verified", target);
+
+// Readers without motion or JavaScript still need all five examples in the HTML.
+const checks = [...html.matchAll(/<article\b[^>]*data-check="([^"]+)"[^>]*>(.*?)<\/article>/gs)];
+assert.deepEqual(checks.map(([, kind]) => kind), ["security", "updates", "disk", "doctor", "deps"]);
+for (const [, kind, card] of checks) {
+  assert.match(card, /<svg\b[^>]*aria-hidden="true"/, kind);
+  assert.match(card, /<strong\b[^>]*>[^<]+<\/strong>/, kind);
+  assert.match(card, /<h3\b[^>]*>[^<]+<\/h3>/, kind);
+}
+console.log("Install links, metadata, check examples, FAQ and footer verified", target);

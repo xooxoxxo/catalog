@@ -191,32 +191,36 @@ if (reduce) {
     }
   }
 
-  // ---- Describe demo: empty -> press -> loading -> filled.
-  //      Pinned-scrub on desktop; autoplay-on-enter on mobile. ----
+  // Use the unpinned demo when there isn't space below the navigation.
   const dd = document.querySelector<HTMLElement>("[data-describe-demo]");
-  if (dd) {
-    const isMobile = window.innerWidth < 900;
+  if (dd) gsap.matchMedia().add({
+    pin: "(min-width: 900px) and (min-height: 450px)",
+    motion: "(prefers-reduced-motion: no-preference)",
+  }, ({ conditions }) => {
+    if (!conditions?.motion) return;
     const btn = dd.querySelector("[data-dd-btn]");
     const empty = dd.querySelector("[data-dd-empty]");
     const spinner = dd.querySelector("[data-dd-spinner]");
     const desc = dd.querySelector("[data-dd-desc]");
     const tags = dd.querySelectorAll("[data-dd-tag]");
-    gsap.set(dd.querySelector("[data-dd-filled]"), { opacity: 1 });
+    // The full result remains visible without JavaScript or with reduced motion.
+    gsap.set(empty, { opacity: 1 });
     gsap.set(desc, { opacity: 0, y: 10 });
     gsap.set(tags, { opacity: 0, y: 8 });
     const dtl = gsap.timeline({
-      scrollTrigger: isMobile
-        ? { trigger: dd, start: "top 68%", toggleActions: "play none none none" }
-        : { trigger: dd, start: "top top", end: "+=160%", scrub: 0.5, pin: dd.querySelector(".demo-stage"), anticipatePin: 1 },
+      scrollTrigger: conditions.pin
+        ? { trigger: dd, start: "top top", end: "+=160%", scrub: 0.5, pin: dd.querySelector(".demo-stage"), anticipatePin: 1 }
+        : { trigger: dd, start: "top 68%", toggleActions: "play none none none" },
     });
     dtl.to(btn, { scale: 0.94, duration: 0.05 }, 0.26).to(btn, { scale: 1, duration: 0.05 }, 0.32);
     dtl.to(empty, { opacity: 0, duration: 0.08 }, 0.3);
     dtl.to(spinner, { opacity: 1, duration: 0.08 }, 0.33);
+    dtl.to(dd.querySelector(".dd-ring"), { rotation: 360, duration: 0.3, ease: "none" }, 0.33);
     dtl.to(spinner, { opacity: 0, duration: 0.08 }, 0.56);
     dtl.to(desc, { opacity: 1, y: 0, duration: 0.18 }, 0.58);
     dtl.to(tags, { opacity: 1, y: 0, duration: 0.16, stagger: { amount: 0.12 } }, 0.66);
-    if (isMobile) dtl.timeScale(0.55);
-  }
+    if (!conditions.pin) dtl.timeScale(0.55);
+  });
 
   // Generic rise for content sections: how-it-works, feature splits, audits, faq, footer.
   gsap.utils.toArray<HTMLElement>(".r-up").forEach((el) => {

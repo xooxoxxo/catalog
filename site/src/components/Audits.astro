@@ -1,77 +1,153 @@
 ---
-const audits = [
+import CheckGraphic from "./CheckGraphic.astro";
+
+const checks = [
   {
-    key: "cve", tone: "danger", span: "lg", title: "Known vulnerabilities",
-    body: "Catalog checks supported package versions against OSV advisories. The separate Homebrew check requires an NVD API key and can return false matches.",
+    key: "security", title: "Known vulnerabilities",
+    result: "2 advisories", detail: "128 checked · 6 skipped",
+    body: "Catalog checks package versions against OSV. Homebrew checks require an NVD API key and can return false matches.",
   },
   {
-    key: "updates", tone: "update", span: "lg", title: "Updates",
-    body: "Compare installed and available versions. Catalog shows commands you can copy and run yourself.",
+    key: "updates", title: "Updates",
+    result: "12 updates", detail: "Homebrew · npm · App Store",
+    body: "Compare installed and available versions. Copy the commands for the updates you want to run.",
   },
   {
-    key: "disk", tone: "accent", span: "sm", title: "Disk usage",
+    key: "disk", title: "Disk usage",
+    result: "4.8 GB", detail: "86 tools measured",
     body: "See which tools use the most space and where size estimates are incomplete.",
   },
   {
-    key: "doctor", tone: "orphan", span: "sm", title: "Doctor",
+    key: "doctor", title: "Doctor",
+    result: "1 conflict", detail: "2 paths for git",
     body: "Find broken links and commands that share a name on your PATH.",
   },
   {
-    key: "deps", tone: "accent", span: "sm", title: "Dependency check",
+    key: "deps", title: "Dependency check",
+    result: "1 missing", detail: "mas not found",
     body: "See which commands Catalog needs for each check and which ones are missing.",
   },
-];
+] as const;
 ---
-<section class="section audits">
+<section class="section audits" id="checks" aria-labelledby="checks-heading">
   <div class="container">
-    <div class="audits-intro r-up">
-      <h2>What Catalog checks</h2>
-      <p class="lede">Update and security reports show which packages Catalog checked and which it skipped.</p>
+    <div class="audits-intro">
+      <div>
+        <h2 id="checks-heading">What Catalog checks</h2>
+        <p class="lede">Example results for a Mac with 347 tools installed.</p>
+      </div>
+      <button type="button" class="btn btn-ghost replay" hidden>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10a9 9 0 1 1 2.4 8.2M3 4v6h6" />
+        </svg>
+        Replay examples
+      </button>
     </div>
-    <div class="audits-bento">
-      {audits.map((a) => (
-        <article class={`audit audit-${a.span} r-up`} data-tone={a.tone}>
-          <span class="audit-icon" aria-hidden="true">
-            {a.key === "cve" && (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 4.5 3.2 7.3 8 9 4.8-1.7 8-4.5 8-9V6z"/><path d="M12 9v4"/><path d="M12 16h.01"/></svg>
-            )}
-            {a.key === "updates" && (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V7"/><path d="M6 11l6-6 6 6"/><path d="M5 20h14"/></svg>
-            )}
-            {a.key === "disk" && (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M6 12h6"/><circle cx="16.5" cy="12" r="1.3" fill="currentColor" stroke="none"/></svg>
-            )}
-            {a.key === "doctor" && (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5a5 5 0 0 0 6 0V4"/><path d="M12 14v3a3 3 0 0 0 6 0v-1"/><circle cx="18" cy="15" r="1.6"/></svg>
-            )}
-            {a.key === "deps" && (
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12a3 3 0 0 1 3-3h2a3 3 0 0 1 0 6h-1"/><path d="M15 12a3 3 0 0 1-3 3h-2a3 3 0 0 1 0-6h1"/></svg>
-            )}
-          </span>
-          <h3>{a.title}</h3>
-          <p>{a.body}</p>
+    <div class="checks-grid">
+      {checks.map((check) => (
+        <article class="check" data-check={check.key}>
+          <div class="example">
+            <CheckGraphic kind={check.key} />
+            <div class="result">
+              <strong>{check.result}</strong>
+              <span class="mono">{check.detail}</span>
+            </div>
+          </div>
+          <h3>{check.title}</h3>
+          <p>{check.body}</p>
         </article>
       ))}
     </div>
   </div>
 </section>
+<script>
+  const replay = document.querySelector<HTMLButtonElement>("#checks .replay");
+  if (replay && "IntersectionObserver" in window) {
+    const cards = document.querySelectorAll<HTMLElement>("[data-check]");
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.intersectionRatio < 0.35) continue;
+        entry.target.classList.add("played");
+        observer.unobserve(entry.target);
+      }
+    }, { threshold: 0.35 });
+    cards.forEach((card) => observer.observe(card));
+    replay.hidden = false;
+    replay.addEventListener("click", () => {
+      // Only restart examples already seen. Cards farther down a phone screen
+      // still get their first run when the reader reaches them.
+      const seen = document.querySelectorAll("#checks .played");
+      seen.forEach((card) => card.classList.remove("played"));
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        seen.forEach((card) => card.classList.add("played"));
+      }));
+    });
+  }
+</script>
 <style>
-  .audits-intro { max-width: 46ch; margin-bottom: clamp(36px, 5vw, 56px); }
-  .audits-intro .lede { margin-top: 18px; }
-  .audits-bento { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-flow: dense; gap: 1px;
-    background: var(--line); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; }
-  .audit { background: var(--bg); padding: clamp(22px, 2.6vw, 34px); grid-column: span 6;
-    transition: background-color .3s ease; }
-  .audit:hover { background: var(--surface); }
-  .audit-icon svg { width: 26px; height: 26px; }
-  .audit[data-tone="danger"] .audit-icon { color: var(--danger); }
-  .audit[data-tone="update"] .audit-icon { color: var(--update); }
-  .audit[data-tone="orphan"] .audit-icon { color: var(--orphan); }
-  .audit[data-tone="accent"] .audit-icon { color: var(--accent); }
-  .audit h3 { margin: 16px 0 8px; font-size: 1.15rem; }
-  .audit p { margin: 0; color: var(--text-2); max-width: 44ch; }
-  @media (min-width: 860px) {
-    .audit-lg { grid-column: span 3; }
-    .audit-sm { grid-column: span 2; }
+  .audits { scroll-margin-top: 16px; }
+  .audits-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 20px; margin-bottom: clamp(26px, 3.2vw, 40px); }
+  .audits-intro .lede { margin: 14px 0 0; }
+  .replay { gap: 9px; font-size: .875rem; height: 40px; padding: 0 15px; }
+  .replay svg { color: var(--accent); }
+  .replay[hidden] { display: none; }
+  .checks-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
+  .check {
+    grid-column: span 6;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--surface);
+    border: 1px solid var(--line2);
+    border-radius: var(--radius-lg);
+    padding: 0 clamp(20px, 2.1vw, 28px) 25px;
+  }
+  .check::before, .check::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+  }
+  .check::before { background: radial-gradient(ellipse 260px 165px at 56px 10px, color-mix(in srgb, var(--ink) 10%, transparent), transparent); }
+  .check::after {
+    background: radial-gradient(circle, var(--ink) .7px, transparent .9px) 0 0 / 12px 12px;
+    mask-image: radial-gradient(ellipse 175px 120px at 58px 16px, black, transparent);
+    opacity: .17;
+  }
+  [data-check="security"] { --ink: var(--danger); }
+  [data-check="updates"] { --ink: var(--accent); }
+  [data-check="disk"] { --ink: #b6a2ff; }
+  [data-check="doctor"] { --ink: #ffba68; }
+  [data-check="deps"] { --ink: #82cef8; }
+  .example { display: flex; align-items: center; gap: clamp(10px, 1.5vw, 22px); min-height: 122px;
+    margin-left: -10px; padding-block: 14px 10px; color: var(--ink); }
+  .result { display: grid; gap: 3px; }
+  .result strong { font-size: 1.125rem; font-weight: 600; letter-spacing: -.015em; }
+  .result .mono { font-size: .75rem; color: var(--text-2); text-wrap: pretty; }
+  .check h3 { font-size: 1.25rem; line-height: 1.25; }
+  .check p { font-size: .96rem; line-height: 1.55; margin: 8px 0 0; color: var(--text-2); }
+  @media (min-width: 700px) {
+    .check { grid-column: span 3; }
+    .check:last-child { grid-column: span 6; }
+  }
+  @media (min-width: 960px) {
+    .check:nth-child(n + 3) { grid-column: span 2; }
+    .check:nth-child(-n + 2) .example { min-height: 132px; }
+    .check:nth-child(-n + 2) .result strong { font-size: 1.35rem; }
+    .check:nth-child(-n + 2) .mono { font-size: .8125rem; }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .check { transition: border-color 200ms ease; }
+    .check:hover { border-color: color-mix(in srgb, var(--ink) 36%, transparent); }
+  }
+  @media (prefers-reduced-motion: reduce) { .replay { display: none; } }
+  @media (prefers-reduced-motion: no-preference) {
+    .played:nth-child(2) { --delay: 60ms; }
+    .played:nth-child(4) { --delay: 60ms; }
+    .played:nth-child(5) { --delay: 120ms; }
+    .played .result { animation: result-in 300ms var(--ease-out) calc(450ms + var(--delay, 0ms)) backwards; }
+    @keyframes result-in { from { opacity: .55; transform: translateY(6px); } }
   }
 </style>

@@ -14,7 +14,7 @@ import { REPO_URL, INSTALL, INSTALL_URL } from "../config";
 </header>
 <style>
   .nav { position: fixed; inset: 0 0 auto 0; z-index: 50; display: flex; align-items: center;
-    justify-content: space-between; gap: 16px; padding: 12px clamp(16px, 4vw, 32px);
+    justify-content: space-between; gap: 16px; min-height: var(--nav-height); padding-inline: clamp(16px, 4vw, 32px);
     background: color-mix(in srgb, var(--bg) 72%, transparent); backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--line);
     transition: transform .45s cubic-bezier(.16,1,.3,1), opacity .45s ease; }
@@ -35,5 +35,10 @@ import { REPO_URL, INSTALL, INSTALL_URL } from "../config";
     .nav-mark { gap: 11px; }
     .nav-mark .owlmark { width: 32px; height: 32px; }
     .nav-mark .wm-img { height: 21px; }
+  }
+  @media (max-width: 360px) {
+    .nav, .nav-actions { gap: 6px; }
+    .nav-link { padding-inline: 6px; }
+    .nav-dl { padding-inline: 10px; white-space: nowrap; }
   }
 </style>

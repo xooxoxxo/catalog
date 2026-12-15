@@ -18,6 +18,21 @@ img, svg { display: block; }
 .fold > .hero { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
 
 /* Shared feature-split layout (FeatureSplit, CatalogDemo, DescribeDemo). */
+.demo { padding-block: 0; }
+.demo-stage {
+  display: flex;
+  align-items: center;
+  min-height: 100svh;
+  padding-block: clamp(64px, 9vh, 110px);
+}
+/* Both pinned demos start at the viewport top, behind the fixed navigation. */
+@media (min-width: 900px) {
+  .demo-stage {
+    min-height: 100dvh;
+    --demo-gap: clamp(12px, 10vh - 32px, 32px);
+    padding-block: calc(var(--nav-height) + var(--demo-gap)) var(--demo-gap);
+  }
+}
 .feat-grid { display: grid; grid-template-columns: 1fr; gap: clamp(36px, 6vw, 64px); align-items: center; width: 100%; }
 @media (min-width: 900px) { .feat-grid { grid-template-columns: 1fr 1fr; } }
 .feat-copy .lede { margin: 18px 0 28px; }

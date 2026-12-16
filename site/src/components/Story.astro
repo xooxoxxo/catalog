@@ -124,6 +124,12 @@ const riskCount = pkgs.filter((p) => p.f === "cve").length;
   .story-list-wrap { position: relative; height: min(74vh, 620px); overflow: hidden;
     -webkit-mask-image: linear-gradient(180deg, transparent, #000 8%, #000 82%, transparent);
     mask-image: linear-gradient(180deg, transparent, #000 8%, #000 82%, transparent); }
+  @media (max-width: 899px) {
+    .is-tracked .story-grid { gap: 20px; }
+    .is-tracked .story-list-wrap { height: clamp(180px, 100svh - 345px, 520px); }
+    .is-tracked .story-list { padding: 0; column-gap: 12px; }
+    .is-tracked .pkg { gap: 4px; padding-inline: 3px; }
+  }
   .story-list { list-style: none; margin: 0; padding: 0 14px; font-size: var(--pkg-fs, 13px);
     column-count: 2; column-gap: 32px; }
   .pkg { display: flex; align-items: center; gap: 10px; padding: 0.5em 8px;

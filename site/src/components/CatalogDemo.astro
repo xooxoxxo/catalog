@@ -70,6 +70,15 @@ const highlights = [
     padding: 9px 14px; font-size: 12.5px; border-bottom: 1px solid var(--line); max-height: 60px; overflow: hidden;
     transition: max-height .22s ease, opacity .22s ease, padding .22s ease; }
   .sd-row.is-hidden { max-height: 0; opacity: 0; padding-top: 0; padding-bottom: 0; }
+  @media (max-width: 899px) {
+    .is-tracked .sd-rows { max-height: clamp(160px, 100svh - 530px, 460px); overflow: hidden; }
+    .is-tracked .sd-row { gap: 6px; padding-inline: 10px; }
+  }
+  @media (max-width: 899px) and (max-height: 660px) {
+    .is-tracked .sd-tb { padding: 6px 10px; }
+    .is-tracked .sd-rows { max-height: 126px; }
+    .is-tracked .sd-row:not(.is-hidden) { padding-block: 5px; }
+  }
   .sd-star { color: var(--text-3); font-size: 11px; }
   .sd-name { font-weight: 500; color: var(--text); }
   .sd-tags { display: flex; gap: 5px; }

@@ -30,68 +30,38 @@ const checks = [
 ] as const;
 ---
 <section class="section audits" id="checks" aria-labelledby="checks-heading">
-  <div class="container">
-    <div class="audits-intro">
-      <div>
+  <div class="checks-stage">
+    <div class="container">
+      <div class="audits-intro">
         <h2 id="checks-heading">What Catalog checks</h2>
         <p class="lede">Example results for a Mac with 347 tools installed.</p>
       </div>
-      <button type="button" class="btn btn-ghost replay" hidden>
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M3 10a9 9 0 1 1 2.4 8.2M3 4v6h6" />
-        </svg>
-        Replay examples
-      </button>
-    </div>
-    <div class="checks-grid">
-      {checks.map((check) => (
-        <article class="check" data-check={check.key}>
-          <div class="example">
-            <CheckGraphic kind={check.key} />
-            <div class="result">
-              <strong>{check.result}</strong>
-              <span class="mono">{check.detail}</span>
+      <div class="checks-grid">
+        {checks.map((check) => (
+          <article class="check" data-check={check.key}>
+            <div class="example">
+              <CheckGraphic kind={check.key} />
+              <div class="result">
+                <strong>{check.result}</strong>
+                <span class="mono">{check.detail}</span>
+              </div>
             </div>
-          </div>
-          <h3>{check.title}</h3>
-          <p>{check.body}</p>
-        </article>
-      ))}
+            <h3>{check.title}</h3>
+            <p>{check.body}</p>
+          </article>
+        ))}
+      </div>
+      <div class="check-progress" aria-hidden="true">
+        {checks.map(() => <span></span>)}
+      </div>
     </div>
   </div>
 </section>
-<script>
-  const replay = document.querySelector<HTMLButtonElement>("#checks .replay");
-  if (replay && "IntersectionObserver" in window) {
-    const cards = document.querySelectorAll<HTMLElement>("[data-check]");
-    const observer = new IntersectionObserver((entries) => {
-      for (const entry of entries) {
-        if (entry.intersectionRatio < 0.35) continue;
-        entry.target.classList.add("played");
-        observer.unobserve(entry.target);
-      }
-    }, { threshold: 0.35 });
-    cards.forEach((card) => observer.observe(card));
-    replay.hidden = false;
-    replay.addEventListener("click", () => {
-      // Only restart examples already seen. Cards farther down a phone screen
-      // still get their first run when the reader reaches them.
-      const seen = document.querySelectorAll("#checks .played");
-      seen.forEach((card) => card.classList.remove("played"));
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        seen.forEach((card) => card.classList.add("played"));
-      }));
-    });
-  }
-</script>
 <style>
-  .audits { scroll-margin-top: 16px; }
-  .audits-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: 20px; margin-bottom: clamp(26px, 3.2vw, 40px); }
+  .audits:not(.is-tracked) { scroll-margin-top: 16px; }
+  .audits-intro { margin-bottom: clamp(26px, 3.2vw, 40px); }
   .audits-intro .lede { margin: 14px 0 0; }
-  .replay { gap: 9px; font-size: .875rem; height: 40px; padding: 0 15px; }
-  .replay svg { color: var(--accent); }
-  .replay[hidden] { display: none; }
+  .check-progress { display: none; }
   .checks-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 14px; }
   .check {
     grid-column: span 6;
@@ -142,12 +112,42 @@ const checks = [
     .check { transition: border-color 200ms ease; }
     .check:hover { border-color: color-mix(in srgb, var(--ink) 36%, transparent); }
   }
-  @media (prefers-reduced-motion: reduce) { .replay { display: none; } }
   @media (prefers-reduced-motion: no-preference) {
-    .played:nth-child(2) { --delay: 60ms; }
-    .played:nth-child(4) { --delay: 60ms; }
-    .played:nth-child(5) { --delay: 120ms; }
-    .played .result { animation: result-in 300ms var(--ease-out) calc(450ms + var(--delay, 0ms)) backwards; }
+    .is-tracked .check {
+      transition: opacity 230ms var(--ease-out), transform 320ms var(--ease-out), border-color 200ms ease;
+    }
+    .is-tracked .check:not(.played) {
+      opacity: 0;
+      transform: translateY(18px);
+      pointer-events: none;
+    }
+    .is-tracked .played .result { animation: result-in 300ms var(--ease-out) 320ms backwards; }
     @keyframes result-in { from { opacity: .55; transform: translateY(6px); } }
+  }
+
+  /* Reserve the final grid from the first card so the heading never jumps. */
+  @media (max-height: 800px) {
+    .is-tracked .audits-intro { margin-bottom: 20px; }
+    .is-tracked .check { padding-bottom: 18px; }
+    .is-tracked .example { min-height: 0; padding-block: 8px; }
+    .is-tracked .example :global(svg) { width: 82px; }
+  }
+  /* A single, stable slot for all five examples on narrower or shorter screens. */
+  @media (max-width: 959px), (max-height: 679px) {
+    .is-tracked .container { max-width: 560px; }
+    .is-tracked .check { grid-area: 1 / 1 / 2 / -1; }
+    .is-tracked .check:not(.current) {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 120ms ease-out;
+    }
+    .is-tracked .check-progress {
+      display: flex;
+      gap: 6px;
+      justify-content: center;
+      margin-top: 22px;
+    }
+    .check-progress span { height: 3px; width: 26px; border-radius: 2px; background: var(--line2); }
+    .check-progress .current { background: var(--accent); }
   }
 </style>

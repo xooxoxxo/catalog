@@ -1,28 +1,57 @@
 // "The Scan" — scroll-driven motion for getcatalog.app.
 // Progressive enhancement: the page is fully visible and usable without this.
-// Reduced motion → no GSAP, no smooth scroll, everything shown instantly.
+// Reduced motion keeps the static layout and native scrolling.
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
+import { exampleIndex } from "../lib/sequence";
 
-const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Give CSS ownership of positioning. ScrollTrigger only reads native progress,
+// so a swipe, the keyboard and a jump to a fragment all use the same timeline.
+function track(section: HTMLElement, render: (progress: number) => void, lead = "top top") {
+  const stage = section.firstElementChild as HTMLElement;
+  const measure = () => {
+    section.classList.add("is-tracked");
+    // Large type and short windows must be able to scroll through all the text.
+    if (stage.offsetHeight > window.innerHeight + 1) section.classList.remove("is-tracked");
+  };
+  const update = (self: ScrollTrigger) => {
+    render(section.classList.contains("is-tracked") ? self.progress : 1);
+  };
+  measure();
+  ScrollTrigger.create({
+    trigger: section, start: lead, end: "bottom bottom",
+    onRefreshInit: measure, onRefresh: update, onUpdate: update,
+  });
+}
 
-// The CSS fallback hides `.reveal` only under `.js`; reveal everything now so
-// nothing can stay hidden whether or not we go on to drive GSAP.
-const showAll = () =>
-  document.querySelectorAll<HTMLElement>(".reveal").forEach((el) => el.classList.add("is-in"));
+function examples(section: HTMLElement, selector: string) {
+  const cards = section.querySelectorAll(selector);
+  const markers = section.querySelectorAll(".check-progress span");
+  let previous: number | undefined;
+  track(section, (progress) => {
+    // Animate the first card as it settles into place below the navigation.
+    const index = progress === 0 ? -1 : exampleIndex(progress, cards.length);
+    if (index === previous) return;
+    previous = index;
+    cards.forEach((card, i) => {
+      card.classList.toggle("played", i <= index);
+      card.classList.toggle("current", i === index);
+      markers[i]?.classList.toggle("current", i === index);
+    });
+  }, "top 18%");
+}
 
-if (reduce) {
-  showAll();
-} else {
-  gsap.registerPlugin(ScrollTrigger);
+document.querySelectorAll(".reveal").forEach((el) => el.classList.add("is-in"));
+gsap.registerPlugin(ScrollTrigger);
+gsap.matchMedia().add("(prefers-reduced-motion: no-preference)", () => {
   document.documentElement.classList.add("enhanced");
-  showAll();
 
   // Smooth scroll, wired into ScrollTrigger's update loop.
   const lenis = new Lenis({ duration: 1.05 });
   lenis.on("scroll", ScrollTrigger.update);
-  gsap.ticker.add((time) => lenis.raf(time * 1000));
+  const tick = (time: number) => lenis.raf(time * 1000);
+  gsap.ticker.add(tick);
   gsap.ticker.lagSmoothing(0);
 
   const EASE = "power3.out";
@@ -85,11 +114,9 @@ if (reduce) {
     });
   }
 
-  // ---- The Story: pinned scroll-narrative on desktop; autoplay-on-enter on mobile
-  //      (pin + scrub is unreliable on touch, so phones play it through once). ----
+  // ---- Sample scan ----
   const story = document.querySelector<HTMLElement>("[data-story]");
   if (story) {
-    const isMobile = window.innerWidth < 900;
     const w1 = story.querySelectorAll(".sline:not(.sline-dim) .sletter");
     const w2 = story.querySelectorAll(".sline-dim .sletter");
     const rows = gsap.utils.toArray<HTMLElement>(story.querySelectorAll(".pkg"));
@@ -101,6 +128,7 @@ if (reduce) {
     );
     const counter = { v: 0 };
     const countTarget = rows.length;
+    if (numEl) numEl.textContent = "0";
 
     gsap.set(w1, { opacity: 0 });
     gsap.set(w2, { opacity: 0 });
@@ -109,58 +137,36 @@ if (reduce) {
 
     // Positions below are fractions of the (≈1.0) timeline; stagger uses
     // `amount` (total spread) so row count never balloons the duration.
-    const tl = gsap.timeline({
-      defaults: { ease: "none" },
-      scrollTrigger: isMobile
-        ? { trigger: story, start: "top 72%", toggleActions: "play none none none" }
-        : {
-            trigger: story, start: "top top", end: "+=240%", scrub: 0.6,
-            pin: ".story-stage", anticipatePin: 1,
-            onUpdate: (self) => story.classList.toggle("story--alerts", self.progress > 0.5),
-          },
-    });
+    const tl = gsap.timeline({ paused: true, defaults: { ease: "none" } });
     tl.to(rows, { opacity: 1, y: 0, duration: 0.45, stagger: { amount: 0.42 } }, 0);            // flood starts first
     tl.to(list, { "--pkg-fs": "9.5px", duration: 0.5 }, 0);                                     // shrink to fit hundreds
-    tl.to(counter, { v: countTarget, duration: isMobile ? 0.95 : 0.5, onUpdate: () => { if (numEl) numEl.textContent = String(Math.round(counter.v)); } }, 0);
+    tl.to(counter, { v: countTarget, duration: 0.5, onUpdate: () => { if (numEl) numEl.textContent = String(Math.round(counter.v)); } }, 0);
     tl.to(w1, { opacity: 1, duration: 0.34, stagger: { amount: 0.42 } }, 0.18);                 // then the line builds, letter by letter
     tl.to(".story-risk", { opacity: 1, duration: 0.12 }, 0.5);                                  // risk count appears
     tl.to(forgotten, { opacity: 0, duration: 0.16, stagger: { amount: 0.08 } }, 0.5);           // some are forgotten
     tl.to(massDim, { opacity: 0.14, duration: 0.2 }, 0.72);                                     // the mass dims away
     tl.to(w2, { opacity: 1, duration: 0.3, stagger: { amount: 0.3 } }, 0.7);
 
-    if (isMobile) {
-      tl.call(() => story.classList.add("story--alerts"), undefined, 0.5);
-      tl.timeScale(0.45); // stretch the ~1s narrative to ~2.2s so it reads on a phone
-    }
+    track(story, (progress) => {
+      tl.progress(Math.min(1, progress / 0.9), false);
+      story.classList.toggle("story--alerts", tl.time() >= 0.5);
+    }, "top 25%");
   }
 
-  // ---- How it works: pinned step-reveal on desktop; autoplay-on-enter on mobile ----
   const how = document.querySelector<HTMLElement>("[data-how]");
-  if (how) {
-    const isMobile = window.innerWidth < 900;
-    const howSteps = how.querySelectorAll(".how-step");
-    gsap.set(howSteps, { opacity: 0, y: 30 });
-    const htl = gsap.timeline({
-      scrollTrigger: isMobile
-        ? { trigger: how, start: "top 70%", toggleActions: "play none none none" }
-        : { trigger: how, start: "top top", end: "+=150%", scrub: 0.5, pin: ".how-stage", anticipatePin: 1 },
-    });
-    howSteps.forEach((s, i) => htl.to(s, { opacity: 1, y: 0, ease: "power3.out", duration: 0.25 }, 0.18 + i * 0.26));
-    if (isMobile) htl.timeScale(0.7);
-  }
+  if (how) examples(how, ".how-step");
 
-  // ---- Catalog demo: type a name query; non-matching rows drop per keystroke.
-  //      Pinned-scrub on desktop; autoplay-on-enter on mobile. ----
+  // ---- Search by name ----
   const cat = document.querySelector<HTMLElement>("[data-catalog-demo]");
   if (cat) {
-    const isMobile = window.innerWidth < 900;
     const qEl = cat.querySelector("[data-sd-query]");
     const countEl = cat.querySelector("[data-sd-count]");
     const rows = gsap.utils.toArray<HTMLElement>(cat.querySelectorAll(".sd-row"));
     const query = "git";
-    // type the query over the first half of the progress, then hold the result
+    // Leave time to read the final matches before the stage moves away.
     const apply = (progress: number) => {
-      const typed = query.slice(0, Math.round(Math.min(1, progress / 0.5) * query.length));
+      const typed = query.slice(0, exampleIndex(progress, query.length + 1));
+      if (qEl?.textContent === typed) return;
       if (qEl) qEl.textContent = typed;
       let shown = 0;
       rows.forEach((row) => {
@@ -170,34 +176,14 @@ if (reduce) {
       });
       if (countEl) countEl.textContent = String(shown);
     };
-    if (isMobile) {
-      // Jumping straight to #faq skips this section. Collapsing rows above
-      // the viewport would move the links underneath the fixed navigation.
-      ScrollTrigger.create({
-        trigger: cat, start: "top 65%", end: "bottom top",
-        onToggle(self) {
-          if (!self.isActive) return;
-          self.kill();
-          const p = { v: 0 };
-          gsap.to(p, { v: 1, duration: 2.6, ease: "none", onUpdate: () => apply(p.v) });
-        },
-      });
-    } else {
-      ScrollTrigger.create({
-        trigger: cat, start: "top top", end: "+=130%", scrub: 0.4,
-        pin: cat.querySelector(".demo-stage"), anticipatePin: 1,
-        onUpdate: (self) => apply(self.progress),
-      });
-    }
+    // Keep the full list in normal flow if the screen cannot fit this demo.
+    // Collapsing rows in that layout would move every section below it.
+    track(cat, (progress) => apply(cat.classList.contains("is-tracked") ? progress : 0));
   }
 
-  // Use the unpinned demo when there isn't space below the navigation.
+  // ---- Describe a tool ----
   const dd = document.querySelector<HTMLElement>("[data-describe-demo]");
-  if (dd) gsap.matchMedia().add({
-    pin: "(min-width: 900px) and (min-height: 450px)",
-    motion: "(prefers-reduced-motion: no-preference)",
-  }, ({ conditions }) => {
-    if (!conditions?.motion) return;
+  if (dd) {
     const btn = dd.querySelector("[data-dd-btn]");
     const empty = dd.querySelector("[data-dd-empty]");
     const spinner = dd.querySelector("[data-dd-spinner]");
@@ -207,11 +193,7 @@ if (reduce) {
     gsap.set(empty, { opacity: 1 });
     gsap.set(desc, { opacity: 0, y: 10 });
     gsap.set(tags, { opacity: 0, y: 8 });
-    const dtl = gsap.timeline({
-      scrollTrigger: conditions.pin
-        ? { trigger: dd, start: "top top", end: "+=160%", scrub: 0.5, pin: dd.querySelector(".demo-stage"), anticipatePin: 1 }
-        : { trigger: dd, start: "top 68%", toggleActions: "play none none none" },
-    });
+    const dtl = gsap.timeline({ paused: true });
     dtl.to(btn, { scale: 0.94, duration: 0.05 }, 0.26).to(btn, { scale: 1, duration: 0.05 }, 0.32);
     dtl.to(empty, { opacity: 0, duration: 0.08 }, 0.3);
     dtl.to(spinner, { opacity: 1, duration: 0.08 }, 0.33);
@@ -219,10 +201,13 @@ if (reduce) {
     dtl.to(spinner, { opacity: 0, duration: 0.08 }, 0.56);
     dtl.to(desc, { opacity: 1, y: 0, duration: 0.18 }, 0.58);
     dtl.to(tags, { opacity: 1, y: 0, duration: 0.16, stagger: { amount: 0.12 } }, 0.66);
-    if (!conditions.pin) dtl.timeScale(0.55);
-  });
+    track(dd, (progress) => dtl.progress(Math.min(1, progress / 0.8)));
+  }
 
-  // Generic rise for content sections: how-it-works, feature splits, audits, faq, footer.
+  const checks = document.querySelector<HTMLElement>("#checks");
+  if (checks) examples(checks, "[data-check]");
+
+  // Rise once for the remaining unpinned content.
   gsap.utils.toArray<HTMLElement>(".r-up").forEach((el) => {
     gsap.from(el, {
       y: 28, opacity: 0, duration: 0.6, ease: EASE,
@@ -230,6 +215,19 @@ if (reduce) {
     });
   });
 
-  // Fonts/late layout can shift trigger positions; recompute once settled.
-  window.addEventListener("load", () => ScrollTrigger.refresh());
-}
+  ScrollTrigger.refresh();
+  return () => {
+    gsap.ticker.remove(tick);
+    lenis.destroy();
+    document.documentElement.classList.remove("enhanced", "anim", "nav-armed");
+    document.querySelectorAll(".is-tracked").forEach((el) => el.classList.remove("is-tracked"));
+    story?.classList.remove("story--alerts");
+    const count = story?.querySelector(".story-num");
+    if (count && story) count.textContent = String(story.querySelectorAll(".pkg").length);
+    cat?.querySelectorAll(".is-hidden").forEach((el) => el.classList.remove("is-hidden"));
+    const query = cat?.querySelector("[data-sd-query]");
+    const total = cat?.querySelector("[data-sd-count]");
+    if (query) query.textContent = "";
+    if (total && cat) total.textContent = String(cat.querySelectorAll(".sd-row").length);
+  };
+});

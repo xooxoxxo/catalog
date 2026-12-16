@@ -31,6 +31,7 @@ for (const domain of ["xo.vision", "jovian.company"]) {
 assert.ok(footer.replace(/<[^>]+>/g, "").includes("Built by xo.vision, a division of jovian.company."));
 
 // Readers without motion or JavaScript still need all five examples in the HTML.
+assert.ok(!html.includes("Replay examples"), "Checks follow the scroll position");
 const checks = [...html.matchAll(/<article\b[^>]*data-check="([^"]+)"[^>]*>(.*?)<\/article>/gs)];
 assert.deepEqual(checks.map(([, kind]) => kind), ["security", "updates", "disk", "doctor", "deps"]);
 for (const [, kind, card] of checks) {
